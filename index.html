@@ -306,29 +306,40 @@
   // ---------------- camera ----------------
   const video = document.createElement("video");
   video.muted = true; video.playsInline = true; video.setAttribute("playsinline", "");
-  let stream = null, starting = false, facing = "environment", mirrored = false;
+  // wanted: the camera should run whenever the app is on screen. interrupted: the app was hidden while it was starting.
+  let stream = null, starting = false, wanted = false, interrupted = false, facing = "environment", mirrored = false;
   const ready = () => !!stream && !starting && video.readyState >= 2 && video.videoWidth > 0;
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null; video.srcObject = null;
+  }
   async function startCamera() {
-    if (starting) return;
-    starting = true;
-    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    wanted = true;
+    if (starting || document.hidden) return;
+    starting = true; interrupted = false;
+    stopCamera();
+    let error = null;
     try {
       if (!navigator.mediaDevices) throw new Error("no camera API");
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
-      video.srcObject = stream;
-      await video.play();
-      mirrored = facing === "user";
-      notice(""); $("flip").hidden = false; $("shutter").setAttribute("aria-label", "Save plot");
-      keepAwake(); hint();
-    } catch (e) {
-      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+      if (interrupted) s.getTracks().forEach((t) => t.stop());
+      else { stream = s; video.srcObject = s; await video.play(); }
+    } catch (e) { error = e; }
+    starting = false;
+    if (interrupted) { stopCamera(); startCamera(); return; } // waits for the app to be visible again if it is still hidden
+    if (error) {
+      wanted = false; stopCamera();
       frame = null; dirty = true;
       $("flip").hidden = facing === "environment"; // a failed front camera can still be switched back
       $("shutter").setAttribute("aria-label", "Start camera");
-      notice(e.name === "NotAllowedError" ? "Allow camera access for this page, then press the shutter."
+      notice(error.name === "NotAllowedError" ? "Allow camera access for this page, then press the shutter."
         : navigator.mediaDevices ? "The camera could not start. Press the shutter to try again."
         : "The camera only works when this page is opened over HTTPS.");
-    } finally { starting = false; }
+      return;
+    }
+    mirrored = facing === "user";
+    notice(""); $("flip").hidden = false; $("shutter").setAttribute("aria-label", "Save plot");
+    keepAwake(); hint();
   }
   $("flip").addEventListener("click", () => {
     if (starting) return;
@@ -339,18 +350,19 @@
     if (!navigator.wakeLock || lock) return;
     try { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); } catch (e) {}
   }
-  // Locking the phone or switching apps can end or stall the camera while the page thinks it still runs.
+  // Hold the camera only while the app is on screen: let go of it when hidden or closed, take it back on return.
+  function release() { interrupted = true; stopCamera(); }
+  function resume() { if (wanted && !stream && !document.hidden) startCamera(); }
+  document.addEventListener("visibilitychange", () => (document.hidden ? release() : resume()));
+  addEventListener("pagehide", release);
+  addEventListener("pageshow", resume);
+  // The camera can also stall while the app is visible: restart it if its clock stops for a few seconds.
   let lastTime = -1, stalled = 0;
   setInterval(() => {
-    if (!stream || starting || document.visibilityState !== "visible") { stalled = 0; return; }
+    if (!stream || starting) { stalled = 0; return; }
     if (video.currentTime !== lastTime) { lastTime = video.currentTime; stalled = 0; }
     else if (++stalled >= 3) { stalled = 0; startCamera(); }
   }, 1000);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || !stream) return;
-    keepAwake();
-    if (stream.getVideoTracks()[0].readyState === "ended") startCamera(); else video.play().catch(() => {});
-  });
 
   // ---------------- shutter: render a finer plot and save it ----------------
   function buildSVG(paths) {
