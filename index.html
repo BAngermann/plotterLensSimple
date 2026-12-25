@@ -77,7 +77,9 @@
 
   // ---------------- settings ----------------
   const SHORT = 210, LONG = 297, MARGIN = 10, PEN = 0.3; // A4, in mm
-  const PAPER = "#ebe5d9", INK = "#000000";
+  const PAPER = "#ebe5d9";
+  const PENS = [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]];
+  const TONE_PENS = [3, 1, 2, 3, 0]; // preferred pen for each tone step, lightest to darkest
   const LIVE_RES = 180, SAVE_RES = 320; // samples across the short side: quick for the live view, finer for the saved plot
   const LEVELS = [2, 200], CONTRAST = [0.4, 3];
   const KEY = "plotterlens-simple";
@@ -147,8 +149,9 @@
     return out;
   }
 
-  // ---------------- contours: lines of equal tone, as [x0, y0, x1, y1, ...] in mm ----------------
-  function contours({ gray, w, h }) {
+  // ---------------- contours: lines of equal tone, as { pen, pts: [x0, y0, x1, y1, ...] } in mm ----------------
+  // The pens are picked from areas, a grab at live resolution, so a saved plot has the colours seen on screen.
+  function contours({ gray, w, h }, areas) {
     const F = boxBlur(boxBlur(darkness(gray), w, h, 1), w, h, 1);
     if (focus) { // blend the tone into a hill at the point, so contours ring around it
       const { dw, dh } = sheet, R = 0.56 * Math.min(dw, dh);
@@ -160,7 +163,7 @@
     }
     const levels = [];
     for (let k = 1; k <= S.levels; k++) levels.push(k / (S.levels + 1));
-    return isoMulti(F, w, h, levels).flat();
+    return colour(isoMulti(F, w, h, levels).flat(), penMap(darkness(areas.gray), areas.w, areas.h), areas.w, areas.h);
   }
   // Marching squares for all levels in one pass.
   function isoMulti(F, w, h, levels) {
@@ -223,6 +226,83 @@
     return out;
   }
 
+  // ---------------- pens: the picture is split into areas of similar tone, one pen per area ----------------
+  // Each connected area of one tone step is a patch, and small patches fold into the neighbour they share
+  // most edge with. Patches take their tone's preferred pen, or the next free one if a touching patch has it.
+  function penMap(dark, w, h) {
+    const n = w * h, L = TONE_PENS.length, N = PENS.length, minA = n * 0.0026;
+    const a = boxBlur(boxBlur(dark, w, h, 2), w, h, 2), q = new Uint8Array(n);
+    for (let i = 0; i < n; i++) q[i] = clamp(Math.floor(a[i] * L), 0, L - 1);
+    const lab = new Int32Array(n).fill(-1), size = [], tone = [], stack = [];
+    for (let i = 0; i < n; i++) {
+      if (lab[i] >= 0) continue;
+      const id = size.length, v = q[i];
+      let cnt = 0; lab[i] = id; stack.push(i);
+      const visit = (j) => { if (lab[j] < 0 && q[j] === v) { lab[j] = id; stack.push(j); } };
+      while (stack.length) {
+        const j = stack.pop(), x = j % w; cnt++;
+        if (x > 0) visit(j - 1);
+        if (x < w - 1) visit(j + 1);
+        if (j >= w) visit(j - w);
+        if (j + w < n) visit(j + w);
+      }
+      size.push(cnt); tone.push(v);
+    }
+    const R = size.length, par = Int32Array.from(size, (_, k) => k), sz = size.slice();
+    const find = (k) => { while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; };
+    const adj = size.map(() => new Map()); // neighbouring patch -> length of the shared edge
+    const edge = (u, v) => { if (u !== v) { adj[u].set(v, (adj[u].get(v) || 0) + 1); adj[v].set(u, (adj[v].get(u) || 0) + 1); } };
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      if (x < w - 1) edge(lab[i], lab[i + 1]);
+      if (y < h - 1) edge(lab[i], lab[i + w]);
+    }
+    const ids = size.map((_, k) => k);
+    for (const k of ids.slice().sort((u, v) => size[u] - size[v])) { // fold small patches away, smallest first
+      const root = find(k);
+      if (sz[root] >= minA) continue;
+      const tally = new Map();
+      let best = -1, most = 0;
+      for (const [o, c] of adj[k]) {
+        const ro = find(o); if (ro === root) continue;
+        const t = (tally.get(ro) || 0) + c; tally.set(ro, t);
+        if (t > most) { most = t; best = ro; }
+      }
+      if (best >= 0) { par[root] = best; sz[best] += sz[root]; }
+    }
+    const near = size.map(() => new Set());
+    adj.forEach((m, u) => { for (const v of m.keys()) if (find(u) !== find(v)) near[find(u)].add(find(v)); });
+    const pen = new Int8Array(R).fill(-1);
+    for (const k of ids.filter((k) => find(k) === k).sort((u, v) => sz[v] - sz[u])) { // largest first
+      const taken = new Set([...near[k]].map((o) => pen[o])), pref = TONE_PENS[tone[k]];
+      pen[k] = pref;
+      for (let c = 0; c < N; c++) if (!taken.has((pref + c) % N)) { pen[k] = (pref + c) % N; break; }
+    }
+    return Int8Array.from(lab, (id) => pen[find(id)]);
+  }
+  // A line that stays (mostly) in one pen's areas keeps that pen; one that crosses areas is cut at the edge.
+  function colour(lines, map, w, h) {
+    const { dw, dh } = sheet, step = Math.max(0.25, Math.min(dw / w, dh / h) * 0.7), out = [];
+    const penAt = (x, y) => map[clamp(Math.floor((y - MARGIN) / dh * h), 0, h - 1) * w + clamp(Math.floor((x - MARGIN) / dw * w), 0, w - 1)];
+    for (const q of lines) {
+      const pens = [penAt(q[0], q[1])], xy = [q[0], q[1]], count = PENS.map(() => 0); // the line in short steps
+      for (let i = 2; i < q.length; i += 2) {
+        const ax = q[i - 2], ay = q[i - 1], dx = q[i] - ax, dy = q[i + 1] - ay, m = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step));
+        for (let k = 1; k <= m; k++) { const x = ax + dx * k / m, y = ay + dy * k / m; xy.push(x, y); pens.push(penAt(x, y)); }
+      }
+      for (const p of pens) count[p]++;
+      const top = count.indexOf(Math.max(...count));
+      if (count[top] >= pens.length * 0.8) { out.push({ pen: top, pts: q }); continue; }
+      let from = 0;
+      for (let i = 1; i <= pens.length; i++) {
+        if (i < pens.length && pens[i] === pens[from]) continue;
+        const pts = xy.slice(Math.max(0, from - 1) * 2, i * 2); // start where the last piece ended, so there is no gap
+        if (pts.length >= 4) out.push({ pen: pens[from], pts });
+        from = i;
+      }
+    }
+    return out;
+  }
+
   // ---------------- live view ----------------
   let frame = null, dirty = false, lastGrab = 0, gap = 120;
   function draw(paths) {
@@ -230,13 +310,18 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PAPER; ctx.fillRect(0, 0, view.width, view.height);
     ctx.setTransform(k, 0, 0, k, screen.x * screen.dpr, screen.y * screen.dpr);
-    ctx.lineWidth = Math.max(PEN, 1 / k); ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = INK;
-    ctx.beginPath();
-    for (const q of paths) {
-      ctx.moveTo(q[0], q[1]);
-      for (let i = 2; i < q.length; i += 2) ctx.lineTo(q[i], q[i + 1]);
-    }
-    ctx.stroke();
+    ctx.lineWidth = Math.max(PEN, 1 / k); ctx.lineCap = ctx.lineJoin = "round";
+    PENS.forEach(([, ink], pen) => {
+      ctx.strokeStyle = ink;
+      ctx.beginPath();
+      for (const p of paths) {
+        if (p.pen !== pen) continue;
+        const q = p.pts;
+        ctx.moveTo(q[0], q[1]);
+        for (let i = 2; i < q.length; i += 2) ctx.lineTo(q[i], q[i + 1]);
+      }
+      ctx.stroke();
+    });
   }
   function tick(t) {
     requestAnimationFrame(tick);
@@ -245,7 +330,7 @@
     if (!dirty) return;
     dirty = false;
     const t0 = performance.now();
-    draw(frame ? contours(frame) : []);
+    draw(frame ? contours(frame, frame) : []);
     gap = Math.max(120, (performance.now() - t0) * 1.5); // slower phones or dense plots refresh less often
   }
 
@@ -365,15 +450,20 @@
   }, 1000);
 
   // ---------------- shutter: render a finer plot and save it ----------------
-  function buildSVG(paths) {
+  function buildSVG(paths) { // one layer per pen, so plotter software can pause for a pen change
     const f = (n) => +n.toFixed(2);
-    let d = "";
-    for (const q of paths) {
-      d += "M" + f(q[0]) + " " + f(q[1]);
-      for (let i = 2; i < q.length; i += 2) d += "L" + f(q[i]) + " " + f(q[i + 1]);
-    }
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${sheet.W}mm" height="${sheet.H}mm" viewBox="0 0 ${sheet.W} ${sheet.H}">\n`
-      + `<g id="pen1" inkscape:groupmode="layer" inkscape:label="1 pen 1 black (${INK})" fill="none" stroke="${INK}" stroke-width="${PEN}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></g>\n</svg>\n`;
+    let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${sheet.W}mm" height="${sheet.H}mm" viewBox="0 0 ${sheet.W} ${sheet.H}">\n`;
+    PENS.forEach(([name, ink], pen) => {
+      let d = "";
+      for (const p of paths) {
+        if (p.pen !== pen) continue;
+        const q = p.pts;
+        d += "M" + f(q[0]) + " " + f(q[1]);
+        for (let i = 2; i < q.length; i += 2) d += "L" + f(q[i]) + " " + f(q[i + 1]);
+      }
+      if (d) s += `<g id="pen${pen + 1}" inkscape:groupmode="layer" inkscape:label="${pen + 1} pen ${pen + 1} ${name} (${ink})" fill="none" stroke="${ink}" stroke-width="${PEN}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></g>\n`;
+    });
+    return s + "</svg>\n";
   }
   function fileName() {
     const t = new Date(), p = (n) => String(n).padStart(2, "0");
@@ -399,11 +489,11 @@
     if (!ready()) { startCamera(); return; }
     busy = true; shutter.setAttribute("aria-busy", "true");
     try {
-      const shot = grab(SAVE_RES);
+      const shot = grab(SAVE_RES), areas = grab(LIVE_RES);
       const fl = $("flash"); fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on");
       if (navigator.vibrate) navigator.vibrate(12);
       await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
-      const paths = contours(shot);
+      const paths = contours(shot, areas);
       if (!paths.length) show("toast", "Nothing to draw. Point at something with more contrast.", 3000);
       else show("toast", (await save(fileName(), buildSVG(paths))) ? "SVG saved" : "Not saved", 2200);
     } catch (e) { show("toast", "Saving failed. Try again.", 3000); }

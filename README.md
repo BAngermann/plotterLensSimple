@@ -17,7 +17,7 @@ A cut-down version of [warderoid-ctrl/plotterLens](https://github.com/warderoid-
 | Crossed circle | Removes the focal point |
 | Arrows button | Switches between back and front camera |
 
-The SVG is A4 (portrait or landscape, following the phone) with a 10 mm margin and a 0.3 mm black pen. The drawing fills the screen, so on a tall phone the SVG contains more at the sides than you see.
+The SVG is A4 (portrait or landscape, following the phone) with a 10 mm margin and four 0.3 mm pens: black, red, green and blue. The picture is split into areas of similar tone and each area gets a pen; every pen is its own layer in the SVG. The drawing fills the screen, so on a tall phone the SVG contains more at the sides than you see.
 
 ## Install as an app
 
