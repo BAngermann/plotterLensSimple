@@ -78,6 +78,7 @@
   // ---------------- settings ----------------
   const SHORT = 210, LONG = 297, MARGIN = 10, PEN = 0.3; // A4, in mm
   const PAPER = "#ebe5d9";
+  const MIN_RUN = 2; // mm: a line does not change pen for less than this
   const PENS = [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]];
   const TONE_PENS = [3, 1, 2, 3, 0]; // preferred pen for each tone step, lightest to darkest
   const LIVE_RES = 180, SAVE_RES = 320; // samples across the short side: quick for the live view, finer for the saved plot
@@ -163,7 +164,7 @@
     }
     const levels = [];
     for (let k = 1; k <= S.levels; k++) levels.push(k / (S.levels + 1));
-    return colour(isoMulti(F, w, h, levels).flat(), penMap(darkness(areas.gray), areas.w, areas.h), areas.w, areas.h);
+    return colour(isoMulti(F, w, h, levels).flat(), penMap(darkness(areas.gray), areas.w, areas.h));
   }
   // Marching squares for all levels in one pass.
   function isoMulti(F, w, h, levels) {
@@ -277,12 +278,25 @@
       pen[k] = pref;
       for (let c = 0; c < N; c++) if (!taken.has((pref + c) % N)) { pen[k] = (pref + c) % N; break; }
     }
-    return Int8Array.from(lab, (id) => pen[find(id)]);
+    // Pen at a point in mm. The edge between two areas is where the smooth tone passes from one step to the
+    // next, not the side of a grid cell: of the four cells around the point, take the one whose step fits best.
+    const { dw, dh } = sheet;
+    return (x, y) => {
+      const u = clamp((x - MARGIN) / dw * w - 0.5, 0, w - 1), v = clamp((y - MARGIN) / dh * h - 0.5, 0, h - 1);
+      const i0 = Math.min(u | 0, w - 2), j0 = Math.min(v | 0, h - 2), fu = u - i0, fv = v - j0, c = j0 * w + i0;
+      const cells = [c, c + 1, c + w, c + w + 1], near = [(1 - fu) * (1 - fv), fu * (1 - fv), (1 - fu) * fv, fu * fv];
+      const t = (a[c] * near[0] + a[c + 1] * near[1] + a[c + w] * near[2] + a[c + w + 1] * near[3]) * L;
+      let best = 0, miss = Infinity;
+      for (let k = 0; k < 4; k++) {
+        const m = Math.max(q[cells[k]] - t, t - q[cells[k]] - 1, 0);
+        if (m < miss - 1e-9 || (m < miss + 1e-9 && near[k] > near[best])) { miss = m; best = k; }
+      }
+      return pen[find(lab[cells[best]])];
+    };
   }
   // A line that stays (mostly) in one pen's areas keeps that pen; one that crosses areas is cut at the edge.
-  function colour(lines, map, w, h) {
-    const { dw, dh } = sheet, step = Math.max(0.25, Math.min(dw / w, dh / h) * 0.7), out = [];
-    const penAt = (x, y) => map[clamp(Math.floor((y - MARGIN) / dh * h), 0, h - 1) * w + clamp(Math.floor((x - MARGIN) / dw * w), 0, w - 1)];
+  function colour(lines, penAt) {
+    const step = 0.5, out = [];
     for (const q of lines) {
       const pens = [penAt(q[0], q[1])], xy = [q[0], q[1]], count = PENS.map(() => 0); // the line in short steps
       for (let i = 2; i < q.length; i += 2) {
@@ -292,13 +306,23 @@
       for (const p of pens) count[p]++;
       const top = count.indexOf(Math.max(...count));
       if (count[top] >= pens.length * 0.8) { out.push({ pen: top, pts: q }); continue; }
-      let from = 0;
-      for (let i = 1; i <= pens.length; i++) {
-        if (i < pens.length && pens[i] === pens[from]) continue;
-        const pts = xy.slice(Math.max(0, from - 1) * 2, i * 2); // start where the last piece ended, so there is no gap
-        if (pts.length >= 4) out.push({ pen: pens[from], pts });
-        from = i;
+      const runs = []; // [first step, pen, length in mm]
+      for (let i = 0; i < pens.length; i++) {
+        const last = runs[runs.length - 1], d = i ? Math.hypot(xy[2 * i] - xy[2 * i - 2], xy[2 * i + 1] - xy[2 * i - 1]) : 0;
+        if (last && last[1] === pens[i]) last[2] += d; else runs.push([i, pens[i], d]);
       }
+      const kept = []; // short runs carry on in the pen before them
+      for (const r of runs) {
+        const last = kept[kept.length - 1];
+        if (last && (r[2] < MIN_RUN || r[1] === last[1])) last[2] += r[2];
+        else if (last && last[2] < MIN_RUN) { last[1] = r[1]; last[2] += r[2]; } // a short start joins what follows
+        else kept.push(r);
+      }
+      kept.forEach(([from, pen], k) => {
+        const to = k + 1 < kept.length ? kept[k + 1][0] : pens.length;
+        const pts = xy.slice(Math.max(0, from - 1) * 2, to * 2); // start where the last piece ended, so there is no gap
+        if (pts.length >= 4) out.push({ pen, pts });
+      });
     }
     return out;
   }
