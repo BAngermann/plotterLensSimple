@@ -2,7 +2,7 @@
 
 # plotterLens, simple contour version
 
-Point your phone at something, see it as live contour lines across the whole screen, and press the shutter to save an SVG for a pen plotter.
+Point your phone at something, see it as live contour lines, and press the shutter to save an SVG for a pen plotter.
 
 A cut-down version of [warderoid-ctrl/plotterLens](https://github.com/warderoid-ctrl/plotterLens), which has many more styles and settings.
 
@@ -28,7 +28,7 @@ The number on the shutter is how many sheets are left. Only a saved plot uses on
 | Crossed circle | Removes the focal point |
 | Arrows button | Switches between back and front camera |
 
-The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone) and four 0.3 mm pens: black, red, green and blue. The picture is split into areas of similar tone and each area gets a pen; every pen is its own layer in the SVG. The square film shows its whole picture with empty bands beside it. A4 fills the screen, so on a tall phone its SVG contains more at the sides than you see.
+The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone) and four 0.3 mm pens: black, red, green and blue. The picture is split into areas of similar tone and each area gets a pen; every pen is its own layer in the SVG. The screen shows the whole picture, with empty bands where the phone has another shape.
 
 ## Install as an app
 

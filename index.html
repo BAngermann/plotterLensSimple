@@ -101,10 +101,9 @@
   const PEN = 0.3; // mm
   // Film packs: paper size and blank margins [top, sides, bottom] in mm, and how many sheets are in a pack.
   // The square has the frame of an instant photo: narrow all round with a deep strip at the bottom.
-  // whole: show the entire picture with empty bands beside it, instead of filling the screen and hiding its sides.
   const FILMS = {
-    square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10, whole: true },
-    a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3, whole: false }
+    square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10 },
+    a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3 }
   };
   const PAPER = "#ebe5d9", BAND = "#d5ccba";
   const MIN_RUN = 2; // mm: a line does not change pen for less than this
@@ -124,18 +123,20 @@
   let focus = null; // focal point as a 0..1 position in the drawing area
 
   // ---------------- sheet and screen ----------------
-  // The drawing area (the sheet minus its margins) covers the whole screen, so its edges run off two sides,
-  // unless the film is shown whole.
+  // The drawing area (the sheet minus its margins) is shown whole and clear of the buttons, with empty bands
+  // where the screen has another shape.
   let sheet = null, screen = null;
   const stage = $("stage"), view = $("view"), ctx = view.getContext("2d");
   function layout() {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h || !S.film) return;
-    const { short, long, margin: [top, side, bottom], whole } = FILMS[S.film], wide = w > h, W = wide ? long : short, H = wide ? short : long;
+    const { short, long, margin: [top, side, bottom] } = FILMS[S.film], wide = w > h, W = wide ? long : short, H = wide ? short : long;
     if (sheet && sheet.wide !== wide) setFocus(null); // the picture is framed differently after turning the phone
     sheet = { W, H, wide, mx: side, my: top, dw: W - 2 * side, dh: H - top - bottom };
-    const sc = Math[whole ? "min" : "max"](w / sheet.dw, h / sheet.dh), dpr = Math.min(devicePixelRatio || 1, 3);
-    screen = { sc, dpr, x: w / 2 - (side + sheet.dw / 2) * sc, y: h / 2 - (top + sheet.dh / 2) * sc }; // px per mm, and where the sheet's corner lands
+    const btn = shutter.getBoundingClientRect(), beside = btn.left > w * 0.6; // buttons at the right edge or at the bottom
+    const fw = beside ? btn.left - 12 : w, fh = beside ? h : btn.top - 12; // the part of the screen without buttons
+    const sc = Math.min(fw / sheet.dw, fh / sheet.dh), px = sheet.dw * sc, py = sheet.dh * sc, dpr = Math.min(devicePixelRatio || 1, 3);
+    screen = { sc, dpr, x: Math.min((w - px) / 2, fw - px) - side * sc, y: Math.min((h - py) / 2, fh - py) - top * sc }; // px per mm, and where the sheet's corner lands
     view.width = Math.round(w * dpr); view.height = Math.round(h * dpr);
     dirty = true;
   }
