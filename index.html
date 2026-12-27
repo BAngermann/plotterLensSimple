@@ -101,11 +101,12 @@
   const PEN = 0.3; // mm
   // Film packs: paper size and blank margins [top, sides, bottom] in mm, and how many sheets are in a pack.
   // The square has the frame of an instant photo: narrow all round with a deep strip at the bottom.
+  // whole: show the entire picture with empty bands beside it, instead of filling the screen and hiding its sides.
   const FILMS = {
-    square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10 },
-    a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3 }
+    square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10, whole: true },
+    a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3, whole: false }
   };
-  const PAPER = "#ebe5d9";
+  const PAPER = "#ebe5d9", BAND = "#d5ccba";
   const MIN_RUN = 2; // mm: a line does not change pen for less than this
   const PENS = [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]];
   const TONE_PENS = [3, 1, 2, 3, 0]; // preferred pen for each tone step, lightest to darkest
@@ -123,16 +124,17 @@
   let focus = null; // focal point as a 0..1 position in the drawing area
 
   // ---------------- sheet and screen ----------------
-  // The drawing area (the sheet minus its margin) covers the whole screen, so its edges run off two sides.
+  // The drawing area (the sheet minus its margins) covers the whole screen, so its edges run off two sides,
+  // unless the film is shown whole.
   let sheet = null, screen = null;
   const stage = $("stage"), view = $("view"), ctx = view.getContext("2d");
   function layout() {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h || !S.film) return;
-    const { short, long, margin: [top, side, bottom] } = FILMS[S.film], wide = w > h, W = wide ? long : short, H = wide ? short : long;
+    const { short, long, margin: [top, side, bottom], whole } = FILMS[S.film], wide = w > h, W = wide ? long : short, H = wide ? short : long;
     if (sheet && sheet.wide !== wide) setFocus(null); // the picture is framed differently after turning the phone
     sheet = { W, H, wide, mx: side, my: top, dw: W - 2 * side, dh: H - top - bottom };
-    const sc = Math.max(w / sheet.dw, h / sheet.dh), dpr = Math.min(devicePixelRatio || 1, 3);
+    const sc = Math[whole ? "min" : "max"](w / sheet.dw, h / sheet.dh), dpr = Math.min(devicePixelRatio || 1, 3);
     screen = { sc, dpr, x: w / 2 - (side + sheet.dw / 2) * sc, y: h / 2 - (top + sheet.dh / 2) * sc }; // px per mm, and where the sheet's corner lands
     view.width = Math.round(w * dpr); view.height = Math.round(h * dpr);
     dirty = true;
@@ -361,8 +363,9 @@
   function draw(paths) {
     const k = screen.sc * screen.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, view.width, view.height);
+    ctx.fillStyle = BAND; ctx.fillRect(0, 0, view.width, view.height);
     ctx.setTransform(k, 0, 0, k, screen.x * screen.dpr, screen.y * screen.dpr);
+    ctx.fillStyle = PAPER; ctx.fillRect(sheet.mx, sheet.my, sheet.dw, sheet.dh);
     ctx.lineWidth = Math.max(PEN, 1 / k); ctx.lineCap = ctx.lineJoin = "round";
     PENS.forEach(([, ink], pen) => {
       ctx.strokeStyle = ink;
@@ -406,7 +409,8 @@
       x: clamp(((x - screen.x) / screen.sc - sheet.mx) / sheet.dw, 0, 1),
       y: clamp(((y - screen.y) / screen.sc - sheet.my) / sheet.dh, 0, 1)
     });
-    $("mark").style.left = x + "px"; $("mark").style.top = y + "px";
+    $("mark").style.left = screen.x + (sheet.mx + focus.x * sheet.dw) * screen.sc + "px";
+    $("mark").style.top = screen.y + (sheet.my + focus.y * sheet.dh) * screen.sc + "px";
     show("mark");
   }
   let g = null;
