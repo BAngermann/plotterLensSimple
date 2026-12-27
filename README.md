@@ -6,18 +6,29 @@ Point your phone at something, see it as live contour lines across the whole scr
 
 A cut-down version of [warderoid-ctrl/plotterLens](https://github.com/warderoid-ctrl/plotterLens), which has many more styles and settings.
 
+## Load a film
+
+The paper works like film in an analog camera. Pick a pack, and every plot uses that paper until the last sheet is exposed. Then the camera asks for the next pack.
+
+| Film | Sheets | Margins |
+| --- | --- | --- |
+| 10 cm square | 10 | Like an instant photo: 6 mm at the top and sides, 20 mm at the bottom |
+| A4 | 3 | 10 mm all round |
+
+The number on the shutter is how many sheets are left. Only a saved plot uses one up, and a half-used pack stays loaded when you close the app.
+
 ## Use it
 
 | Action | Does |
 | --- | --- |
-| Shutter | Saves the current view as an SVG. The camera keeps running |
+| Shutter | Saves the current view as an SVG and uses up one sheet |
 | Swipe right / left | More / fewer lines |
 | Swipe up / down | More / less contrast |
 | Hold, then drag | Places a focal point that the contours ring around |
 | Crossed circle | Removes the focal point |
 | Arrows button | Switches between back and front camera |
 
-The SVG is A4 (portrait or landscape, following the phone) with a 10 mm margin and four 0.3 mm pens: black, red, green and blue. The picture is split into areas of similar tone and each area gets a pen; every pen is its own layer in the SVG. The drawing fills the screen, so on a tall phone the SVG contains more at the sides than you see.
+The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone) and four 0.3 mm pens: black, red, green and blue. The picture is split into areas of similar tone and each area gets a pen; every pen is its own layer in the SVG. The drawing fills the screen, so on a tall phone the SVG contains more at the sides than you see, most of all with the square film.
 
 ## Install as an app
 
