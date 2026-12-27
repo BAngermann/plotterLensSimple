@@ -47,15 +47,15 @@
   .side svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Loading film: packs drawn to scale lie on the table, and the chosen one slides into the slot. */
-  #loader { --mm: min(.8px, .225vw, .15vh); position: fixed; inset: 0; background: var(--paper); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
-  #loader header { position: relative; z-index: 1; width: 100%; padding: calc(env(safe-area-inset-top) + 9vh) 24px 0; background: var(--paper); text-align: center; }
+  #loader { --mm: min(.64px, .18vw, .078vh); position: fixed; inset: 0; background: var(--paper); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  #loader header { position: relative; z-index: 1; width: 100%; padding: calc(env(safe-area-inset-top) + 5vh) 24px 0; background: var(--paper); text-align: center; }
   #loader h1 { margin: 0; font-size: 24px; font-weight: 650; line-height: 1.25; outline: none; }
   #loader p { margin: 4px 0 0; }
-  #slot { width: calc(var(--mm) * 210 + 28px); height: 12px; margin: 5vh auto 0; border-radius: 6px; background: var(--ink); }
-  #packs { flex: 1; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 24px 24px calc(env(safe-area-inset-bottom) + 24px); }
-  .pack { align-self: center; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: calc(var(--mm) * 297 + 80px); min-width: 112px; background: none; color: inherit; }
-  .pack i { position: relative; width: calc(var(--mm) * var(--w)); height: calc(var(--mm) * var(--h)); margin-bottom: 14px; background: #fffdf8; }
-  .pack i::after { content: ""; position: absolute; inset: calc(var(--mm) * var(--top)) calc(var(--mm) * var(--side)) calc(var(--mm) * var(--bottom)); background: linear-gradient(#000 25%, #e00000 0 50%, #008c28 0 75%, #0032ff 0) bottom / 100% 12px no-repeat #d9d1c0; }
+  #slot { width: calc(var(--mm) * 210 + 28px); height: 12px; margin: 2.5vh auto 0; border-radius: 6px; background: var(--ink); }
+  #packs { flex: 1; display: grid; grid-template-columns: auto auto; place-content: space-evenly center; column-gap: 32px; padding: 8px 16px calc(env(safe-area-inset-bottom) + 8px); }
+  .pack { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: calc(var(--mm) * 297 + 62px); min-width: 112px; background: none; color: inherit; }
+  .pack i { position: relative; width: calc(var(--mm) * var(--w)); height: calc(var(--mm) * var(--h)); margin-bottom: 8px; background: #fffdf8; }
+  .pack i::after { content: ""; position: absolute; inset: calc(var(--mm) * var(--top)) calc(var(--mm) * var(--side)) calc(var(--mm) * var(--bottom)); background: linear-gradient(var(--p1) 25%, var(--p2) 0 50%, var(--p3) 0 75%, var(--p4) 0) bottom / 100% 12px no-repeat #d9d1c0; }
   .pack b { font-size: 17px; font-weight: 650; }
   .pack span { transition: opacity .15s; }
   #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
@@ -67,10 +67,10 @@
     #flip { grid-column: 1; grid-row: 1; }
     #unfocus { grid-column: 1; grid-row: 3; }
     #toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }
-    #loader { --mm: .13vh; }
+    #loader { --mm: .12vh; }
     #loader header { padding-top: calc(env(safe-area-inset-top) + 16px); }
     #slot { margin-top: 12px; }
-    #packs { padding-top: 8px; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
+    #packs { grid-template-columns: repeat(4, auto); }
   }
   @media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } }
 </style>
@@ -105,21 +105,36 @@
     square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10 },
     a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3 }
   };
+  // Color films: the same papers, drawn in four inks that mix on the paper. lines: how many each color starts with.
+  FILMS.square10c = { ...FILMS.square10, name: "10 cm color", file: "10cm-color", color: true, lines: 14 };
+  FILMS.a4c = { ...FILMS.a4, name: "A4 color", file: "a4-color", color: true, lines: 30 };
   const PAPER = "#ebe5d9", BAND = "#d5ccba";
   const MIN_RUN = 2; // mm: a line does not change pen for less than this
   const PENS = [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]];
+  const INKS = [["yellow", "#ffe600"], ["magenta", "#e6007e"], ["cyan", "#00a4e4"], ["black", "#1a1a1a"]]; // color film, plotted lightest first
+  const BLACK = 8 / 30; // black lines for every line of a color
   const TONE_PENS = [3, 1, 2, 3, 0]; // preferred pen for each tone step, lightest to darkest
   const LIVE_RES = 180, SAVE_RES = 320; // samples across the short side: quick for the live view, finer for the saved plot
-  const LEVELS = [2, 200], CONTRAST = [0.4, 3];
+  const LEVELS = [2, 200], COLOR_LEVELS = [2, 100], CONTRAST = [0.4, 3];
   const KEY = "plotterlens-simple";
-  const S = { levels: 8, contrast: 1.3, film: null, left: 0 }; // film: the pack in the camera, left: its unexposed sheets
+  const S = { levels: 8, contrast: 1.3, film: null, left: 0, color: {} }; // film: the pack in the camera, left: its unexposed sheets
+  for (const id in FILMS) if (FILMS[id].color) S.color[id] = { levels: FILMS[id].lines, contrast: 1.3 }; // color films keep their own settings
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
     if (Number.isFinite(saved.levels)) S.levels = clamp(Math.round(saved.levels), ...LEVELS);
     if (Number.isFinite(saved.contrast)) S.contrast = clamp(saved.contrast, ...CONTRAST);
+    for (const id in S.color) {
+      const c = saved.color && saved.color[id]; if (!c) continue;
+      if (Number.isFinite(c.levels)) S.color[id].levels = clamp(Math.round(c.levels), ...COLOR_LEVELS);
+      if (Number.isFinite(c.contrast)) S.color[id].contrast = clamp(c.contrast, ...CONTRAST);
+    }
     if (Object.hasOwn(FILMS, saved.film) && saved.left >= 1) { S.film = saved.film; S.left = Math.min(Math.floor(saved.left), FILMS[S.film].sheets); }
   } catch (e) {}
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  const isColor = () => !!S.film && !!FILMS[S.film].color;
+  const tune = () => (isColor() ? S.color[S.film] : S); // the settings the swipes change
+  const pens = () => (isColor() ? INKS : PENS);
+  const blackLines = (levels) => Math.max(1, Math.round(levels * BLACK));
   let focus = null; // focal point as a 0..1 position in the drawing area
 
   // ---------------- sheet and screen ----------------
@@ -153,7 +168,7 @@
     exCtx.drawImage(video, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, h);
     const px = exCtx.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h);
     for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
-    return { gray, w, h };
+    return { gray, px, w, h };
   }
   // Darkness 0..1, stretched to the picture's own range before contrast is applied.
   function darkness(gray) {
@@ -164,7 +179,7 @@
     for (let k = 255, acc = 0; k >= 0; k--) { acc += hist[k]; if (acc >= n * 0.02) { hi = k; break; } }
     lo /= 255; hi /= 255;
     const rng = Math.max(hi - lo, 0.08), out = new Float32Array(n);
-    for (let i = 0; i < n; i++) out[i] = 1 - clamp(((gray[i] - lo) / rng - 0.5) * S.contrast + 0.5, 0, 1);
+    for (let i = 0; i < n; i++) out[i] = 1 - clamp(((gray[i] - lo) / rng - 0.5) * tune().contrast + 0.5, 0, 1);
     return out;
   }
   function boxBlur(src, w, h, r) {
@@ -184,19 +199,50 @@
 
   // ---------------- contours: lines of equal tone, as { pen, pts: [x0, y0, x1, y1, ...] } in mm ----------------
   // The pens are picked from areas, a grab at live resolution, so a saved plot has the colours seen on screen.
-  function contours({ gray, w, h }, areas) {
+  function contours(shot, areas) {
+    if (isColor()) return colorContours(shot);
+    const { gray, w, h } = shot;
     const F = boxBlur(boxBlur(darkness(gray), w, h, 1), w, h, 1);
-    if (focus) { // blend the tone into a hill at the point, so contours ring around it
-      const { dw, dh } = sheet, R = 0.56 * Math.min(dw, dh);
-      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-        const t = Math.hypot(((i + 0.5) / w - focus.x) * dw, ((j + 0.5) / h - focus.y) * dh) / R;
-        const a = 0.85 * Math.exp(-t * t * 1.2), c = j * w + i;
-        F[c] = F[c] * (1 - a) + (1 - t) * a;
-      }
+    if (focus) hill(F, w, h, 1);
+    return colour(isoMulti(F, w, h, steps(S.levels)).flat(), penMap(darkness(areas.gray), areas.w, areas.h));
+  }
+  const steps = (n) => Array.from({ length: n }, (_, k) => (k + 1) / (n + 1));
+  // Blend the tone into a hill at the focal point, so contours ring around it.
+  function hill(F, w, h, top) {
+    const { dw, dh } = sheet, R = 0.56 * Math.min(dw, dh);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const t = Math.hypot(((i + 0.5) / w - focus.x) * dw, ((j + 0.5) / h - focus.y) * dh) / R;
+      const a = 0.85 * Math.exp(-t * t * 1.2), c = j * w + i;
+      F[c] = F[c] * (1 - a) + top * (1 - t) * a;
     }
-    const levels = [];
-    for (let k = 1; k <= S.levels; k++) levels.push(k / (S.levels + 1));
-    return colour(isoMulti(F, w, h, levels).flat(), penMap(darkness(areas.gray), areas.w, areas.h));
+  }
+  // Color film: the picture is split into yellow, magenta, cyan and black ink, and each ink gets its own contours.
+  function colorContours({ gray, px, w, h }) {
+    const n = w * h, { levels, contrast } = tune(), F = INKS.map(() => new Float32Array(n)), hist = new Uint32Array(256);
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const top = Math.max(px[j], px[j + 1], px[j + 2]); // what all three inks share is printed in black instead
+      F[3][i] = top / 255;
+      for (let c = 0; c < 3; c++) { const v = top - px[j + 2 - c]; F[c][i] = v / 255; hist[v]++; }
+    }
+    // One stretch for all three colors, so a strong color stays stronger than a weak one.
+    let hi = 255;
+    for (let acc = 0; hi > 20; hi--) { acc += hist[hi]; if (acc >= 3 * n * 0.015) break; }
+    const gain = 255 / hi * contrast / 1.3, soft = Math.max(1, Math.round(Math.min(w, h) / 160)), out = [];
+    const shortest = 0.04 * Math.min(sheet.dw, sheet.dh); // mm: leave out specks
+    F.forEach((f, pen) => {
+      const black = pen === 3, r = black ? 1 : soft;
+      const ink = black ? darkness(f) : f.map((v) => Math.min(1, v * gain)), B = boxBlur(boxBlur(ink, w, h, r), w, h, r);
+      if (focus) { // the rings take the color of what is under the focal point
+        const at = B[Math.min(h - 1, (focus.y * h) | 0) * w + Math.min(w - 1, (focus.x * w) | 0)];
+        hill(B, w, h, black ? Math.max(at, 0.4) : at);
+      }
+      for (const pts of isoMulti(B, w, h, steps(black ? blackLines(levels) : levels)).flat()) {
+        let len = 0;
+        for (let i = 2; i < pts.length && len < shortest; i += 2) len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+        if (len >= shortest) out.push({ pen, pts });
+      }
+    });
+    return out;
   }
   // Marching squares for all levels in one pass.
   function isoMulti(F, w, h, levels) {
@@ -368,7 +414,8 @@
     ctx.setTransform(k, 0, 0, k, screen.x * screen.dpr, screen.y * screen.dpr);
     ctx.fillStyle = PAPER; ctx.fillRect(sheet.mx, sheet.my, sheet.dw, sheet.dh);
     ctx.lineWidth = Math.max(PEN, 1 / k); ctx.lineCap = ctx.lineJoin = "round";
-    PENS.forEach(([, ink], pen) => {
+    if (isColor()) ctx.globalCompositeOperation = "multiply"; // crossing inks darken each other, as on paper
+    pens().forEach(([, ink], pen) => {
       ctx.strokeStyle = ink;
       ctx.beginPath();
       for (const p of paths) {
@@ -379,6 +426,7 @@
       }
       ctx.stroke();
     });
+    ctx.globalCompositeOperation = "source-over";
   }
   function tick(t) {
     requestAnimationFrame(tick);
@@ -402,8 +450,8 @@
   function notice(text) { $("notice").textContent = text; $("notice").hidden = !text; }
 
   // ---------------- gestures ----------------
-  function setLevels(v) { S.levels = clamp(Math.round(v), ...LEVELS); show("hud", "Lines " + S.levels); dirty = true; }
-  function setContrast(v) { S.contrast = clamp(Math.round(v * 20) / 20, ...CONTRAST); show("hud", "Contrast " + S.contrast.toFixed(2) + "×"); dirty = true; }
+  function setLevels(v) { const n = clamp(Math.round(v), ...(isColor() ? COLOR_LEVELS : LEVELS)); tune().levels = n; show("hud", isColor() ? `Lines ${n} per color, ${blackLines(n)} black` : "Lines " + n); dirty = true; }
+  function setContrast(v) { const c = clamp(Math.round(v * 20) / 20, ...CONTRAST); tune().contrast = c; show("hud", "Contrast " + c.toFixed(2) + "×"); dirty = true; }
   function setFocus(p) { focus = p; $("unfocus").hidden = !p; if (!p) $("mark").classList.remove("on"); dirty = true; }
   function focusAt(x, y) {
     setFocus({
@@ -418,7 +466,7 @@
   stage.addEventListener("pointerdown", (e) => {
     if (g || e.button) return;
     stage.setPointerCapture(e.pointerId);
-    g = { id: e.pointerId, type: "maybe", x: e.clientX, y: e.clientY, levels: S.levels, contrast: S.contrast };
+    g = { id: e.pointerId, type: "maybe", x: e.clientX, y: e.clientY, levels: tune().levels, contrast: tune().contrast };
     const mine = g;
     g.timer = setTimeout(() => {
       if (g !== mine || g.type !== "maybe" || !frame) return;
@@ -544,6 +592,7 @@
     pack.className = "pack"; name.textContent = film.name; n.textContent = plural(film.sheets);
     box.style.setProperty("--w", film.short); box.style.setProperty("--h", film.long);
     ["--top", "--side", "--bottom"].forEach((k, i) => box.style.setProperty(k, film.margin[i]));
+    (film.color ? INKS : PENS).forEach(([, ink], i) => box.style.setProperty("--p" + (i + 1), ink));
     // One outlined edge per sheet, so the stack is as thick as the pack is full.
     box.style.boxShadow = Array.from({ length: film.sheets }, (_, i) => `0 ${-3 * i}px 0 #fffdf8, 0 ${-3 * i}px 0 1px #17321b`).join(", ");
     pack.append(box, name, n);
@@ -555,7 +604,8 @@
   function buildSVG(paths) { // one layer per pen, so plotter software can pause for a pen change
     const f = (n) => +n.toFixed(2);
     let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${sheet.W}mm" height="${sheet.H}mm" viewBox="0 0 ${sheet.W} ${sheet.H}">\n`;
-    PENS.forEach(([name, ink], pen) => {
+    const mix = isColor() ? ' style="mix-blend-mode:multiply"' : ""; // shows on screen how the inks mix
+    pens().forEach(([name, ink], pen) => {
       let d = "";
       for (const p of paths) {
         if (p.pen !== pen) continue;
@@ -563,7 +613,7 @@
         d += "M" + f(q[0]) + " " + f(q[1]);
         for (let i = 2; i < q.length; i += 2) d += "L" + f(q[i]) + " " + f(q[i + 1]);
       }
-      if (d) s += `<g id="pen${pen + 1}" inkscape:groupmode="layer" inkscape:label="${pen + 1} pen ${pen + 1} ${name} (${ink})" fill="none" stroke="${ink}" stroke-width="${PEN}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></g>\n`;
+      if (d) s += `<g id="pen${pen + 1}" inkscape:groupmode="layer" inkscape:label="${pen + 1} pen ${pen + 1} ${name} (${ink})" fill="none" stroke="${ink}" stroke-width="${PEN}" stroke-linecap="round" stroke-linejoin="round"${mix}><path d="${d}"/></g>\n`;
     });
     return s + "</svg>\n";
   }
