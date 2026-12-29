@@ -101,7 +101,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.1.0"; // written into saved plots: raise it with every published change
+  const VERSION = "1.1.1"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -231,14 +231,16 @@
     });
     ctx.globalCompositeOperation = "source-over";
   }
+  let timing = null; // temporary: set by timing.js
   function tick(t) {
     requestAnimationFrame(tick);
     if (!sheet) return;
     if (ready() && t - lastGrab > gap) { lastGrab = t; frame = grab(LIVE_RES); dirty = true; }
     if (!dirty) return;
     dirty = false;
-    const t0 = performance.now();
-    draw(frame ? plot(frame, frame) : []);
+    const t0 = performance.now(), paths = frame ? plot(frame, frame) : [];
+    if (timing && frame) timing(performance.now() - t0);
+    draw(paths);
     gap = Math.max(120, (performance.now() - t0) * 1.5); // slower phones or dense plots refresh less often
   }
 
@@ -545,7 +547,24 @@
   layout();
   requestAnimationFrame(tick);
   counter();
-  if (S.film) startCamera(); else openLoader("Load a film");
+  // Temporary: open the page with ?timing to measure this device's speed. See timing.js.
+  if (new URLSearchParams(location.search).has("timing")) {
+    const script = document.createElement("script");
+    script.src = "timing.js";
+    script.onload = () => startTiming({
+      S, FILMS, version: VERSION, layout, film, ink, sheet: () => sheet, screen: () => screen,
+      grab: () => grab(LIVE_RES), plot: (shot) => plot(shot, shot), onPicture: (f) => { timing = f; },
+      camera: async () => { // with a film loaded only while measuring
+        S.film = S.film || Object.keys(FILMS)[0]; layout();
+        $("loader").hidden = true;
+        await startCamera();
+        for (let i = 0; i < 100 && !ready(); i++) await new Promise((r) => setTimeout(r, 100));
+        return ready();
+      },
+      stop: () => { wanted = false; release(); sheet = null; }
+    });
+    document.body.append(script);
+  } else if (S.film) startCamera(); else openLoader("Load a film");
   if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 })();
 </script>
