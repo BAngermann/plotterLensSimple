@@ -52,7 +52,11 @@ The number on the shutter is how many sheets are left. Only a saved plot uses on
 | Crossed circle | Removes the focal point |
 | Arrows button | Switches between back and front camera |
 
-The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is. The screen shows the whole picture, with empty bands where the phone has another shape.
+The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is.
+
+The SVG also records how it was made: app version, film, density, contrast, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
+
+The screen shows the whole picture, with empty bands where the phone has another shape.
 
 ## What this fork changes
 

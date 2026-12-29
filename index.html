@@ -52,7 +52,7 @@
   #loader h1 { margin: 0; font-size: 24px; font-weight: 650; line-height: 1.25; outline: none; }
   #loader p { margin: 4px 0 0; }
   #slot { width: 128px; height: 12px; margin: 16px auto 0; border-radius: 6px; background: var(--ink); }
-  #packs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(env(safe-area-inset-bottom) + 24px); }
+  #packs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 24px; }
   #packs h2 { margin: 28px 0 0; font-size: 17px; font-weight: 650; text-align: center; }
   .shelf { display: grid; grid-template-columns: repeat(auto-fit, 104px); justify-content: center; gap: 4px 12px; }
   .pack { display: flex; flex-direction: column; align-items: center; padding: 26px 0 8px; background: none; color: inherit; }
@@ -60,7 +60,9 @@
   .pack b { margin-top: 8px; font-weight: 600; line-height: 1.2; }
   .pack span { display: flex; gap: 4px; margin-top: 5px; }
   .pack span i { width: 10px; height: 10px; border-radius: 50%; }
-  #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
+  #loader label { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 48px; padding: 4px 24px calc(env(safe-area-inset-bottom) + 4px); border-top: 1px solid #17321b40; cursor: pointer; }
+  #loader input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+  #loader.loading label, #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
 
   /* Phone held sideways: controls move to the right edge, under the thumb. */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -90,6 +92,7 @@
 <div id="loader" hidden>
   <header><h1 id="loadTitle" tabindex="-1"></h1><p>Pick a pack to put in the camera.</p><div id="slot"></div></header>
   <div id="packs"></div>
+  <label><input id="meta" type="checkbox"> Write film, settings and time into the SVG</label>
 </div>
 <script src="styles.js"></script>
 <script>
@@ -98,6 +101,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+  const VERSION = "1.1.0"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -140,10 +144,12 @@
   const isContour = (film) => film.style === "contour";
   const limits = (film) => (!isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
   // film: the pack in the camera, left: its unexposed sheets. Every film keeps its own settings.
-  const S = { film: null, left: 0, tune: {} };
+  // meta: write how a plot was made into its SVG.
+  const S = { film: null, left: 0, meta: true, tune: {} };
   for (const id in FILMS) S.tune[id] = { amount: FILMS[id].start, contrast: 1.3 };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+    if (saved.meta === false) S.meta = false;
     if (!saved.tune) { // saved by a version that only had contour films
       const was = { square10: "contour-rgbk-square10", a4: "contour-rgbk-a4", square10c: "contour-cmyk-square10", a4c: "contour-cmyk-a4" };
       saved.film = was[saved.film]; saved.tune = {};
@@ -396,6 +402,8 @@
     show("toast", `${title(film())} loaded, ${plural(S.left)}`, 2200);
     if (stream) hint();
   }
+  $("meta").checked = S.meta;
+  $("meta").addEventListener("change", (e) => { S.meta = e.target.checked; store(); });
   const title = (f) => `${Plot.STYLES[f.style].name}, ${INK_NAMES[f.inks]}`;
   for (const paper in PAPERS) {
     const h = document.createElement("h2"), shelf = document.createElement("div"), { name, sheets, short, long } = PAPERS[paper];
@@ -449,9 +457,28 @@
   }
 
   // ---------------- shutter: render a finer plot and save it ----------------
-  function buildSVG(paths) { // one layer per pen, so plotter software can pause for a pen change
+  const stamp = (t) => { // local time, without the time zone: that would hint at the place
+    const p = (n) => String(n).padStart(2, "0");
+    return [`${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`, `${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`];
+  };
+  function metadata(taken) {
+    const f = film(), { amount, contrast } = tune(), cmyk = f.inks === "cmyk";
+    const density = !isContour(f) ? `<pl:density unit="mm spacing">${+amount.toFixed(2)}</pl:density>`
+      : `<pl:density unit="${cmyk ? "lines per color" : "lines"}"${cmyk ? ` black="${Plot.blackLines(amount)}"` : ""}>${amount}</pl:density>`;
+    return `<metadata><pl:plot xmlns:pl="urn:plotterlens-simple">
+  <pl:app>plotterLens Simple</pl:app>
+  <pl:version>${VERSION}</pl:version>
+  <pl:film id="${S.film}">${title(f)}, ${f.name}</pl:film>
+  ${density}
+  <pl:contrast>${+contrast.toFixed(2)}</pl:contrast>
+  <pl:taken>${stamp(taken).join("T")}</pl:taken>
+</pl:plot></metadata>
+`;
+  }
+  function buildSVG(paths, taken) { // one layer per pen, so plotter software can pause for a pen change
     const f = (n) => +n.toFixed(2);
     let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${sheet.W}mm" height="${sheet.H}mm" viewBox="0 0 ${sheet.W} ${sheet.H}">\n`;
+    if (S.meta) s += metadata(taken);
     const mix = film().inks === "cmyk" ? ' style="mix-blend-mode:multiply"' : ""; // shows on screen how the inks mix
     Plot.INKS[film().inks].forEach(([name, ink], pen) => {
       let d = "";
@@ -465,9 +492,8 @@
     });
     return s + "</svg>\n";
   }
-  function fileName() {
-    const t = new Date(), p = (n) => String(n).padStart(2, "0");
-    return `plotterlens-${film().file}${sheet.W > sheet.H ? "-landscape" : ""}-${film().style}-${film().inks}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.svg`;
+  function fileName(taken) {
+    return `plotterlens-${film().file}${sheet.W > sheet.H ? "-landscape" : ""}-${film().style}-${film().inks}-${stamp(taken).map((x) => x.replace(/\D/g, "")).join("-")}.svg`;
   }
   async function save(name, svg) {
     const file = new File([svg], name, { type: "image/svg+xml" });
@@ -489,13 +515,13 @@
     if (!ready()) { startCamera(); return; }
     busy = true; shutter.setAttribute("aria-busy", "true");
     try {
-      const shot = grab(SAVE_RES), areas = grab(LIVE_RES);
+      const taken = new Date(), shot = grab(SAVE_RES), areas = grab(LIVE_RES);
       const fl = $("flash"); fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on");
       if (navigator.vibrate) navigator.vibrate(12);
       await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
       const paths = plot(shot, areas);
       if (!paths.length) show("toast", "Nothing to draw. Point at something with more contrast.", 3000);
-      else if (!(await save(fileName(), buildSVG(paths)))) show("toast", "Not saved", 2200);
+      else if (!(await save(fileName(taken), buildSVG(paths, taken)))) show("toast", "Not saved", 2200);
       else { // only a saved plot uses up a sheet
         S.left--; store(); counter();
         show("toast", S.left ? `SVG saved, ${plural(S.left)} left` : "SVG saved, film finished", 2200);
