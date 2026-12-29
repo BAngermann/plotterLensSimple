@@ -1,7 +1,7 @@
 {
   "name": "plotterLens",
   "short_name": "plotterLens",
-  "description": "Point your phone camera at something and save it as contour line art for a pen plotter.",
+  "description": "Point your phone camera at something and save it as line art for a pen plotter.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

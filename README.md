@@ -1,24 +1,43 @@
 <p align="center"><img src="icons/logo.svg" width="160" alt="plotterLens logo: a lens filled with wave lines"></p>
 
-# plotterLens, simple contour version
+# plotterLens, film camera version
 
-Point your phone at something, see it as live contour lines, and press the shutter to save an SVG for a pen plotter.
+Point your phone at something, see it as live line art, and press the shutter to save an SVG for a pen plotter.
 
 **Live page:** https://bangermann.github.io/plotterLensSimple/
 
-This is a modified fork of [warderoid-ctrl/plotterLens](https://github.com/warderoid-ctrl/plotterLens). The original has many more styles and settings; see [what this fork changes](#what-this-fork-changes).
+This is a modified fork of [warderoid-ctrl/plotterLens](https://github.com/warderoid-ctrl/plotterLens). The original has more styles and many more settings; see [what this fork changes](#what-this-fork-changes).
 
 ## Load a film
 
-The paper works like film in an analog camera. Pick a pack, and every plot uses that paper until the last sheet is exposed. Then the camera asks for the next pack.
+The paper works like film in an analog camera. Pick a pack, and every plot uses its paper, style and inks until the last sheet is exposed. Then the camera asks for the next pack.
 
-| Film | Sheets | Margins |
+| Paper | Sheets | Margins |
 | --- | --- | --- |
 | 10 cm square | 10 | Like an instant photo: 6 mm at the top and sides, 20 mm at the bottom |
 | A4 | 3 | 10 mm all round |
-| 10 cm color, A4 color | 10, 3 | Same as above |
 
-**Color film** splits the picture into cyan, magenta, yellow and black, and each ink gets its own contours. Where lines cross, the inks mix, so translucent pens work best. It starts at 30 lines per color and 8 black on A4 (14 and 4 on the square). Swiping changes both together, and each color film remembers its own lines and contrast.
+There are 23 films. Each style comes only on the paper it suits:
+
+| Style | Paper | CMYK | Black, red, green, blue | Black and grey |
+| --- | --- | --- | --- | --- |
+| Contour | 10 cm | yes | yes | yes |
+| Contour | A4 | yes | yes | |
+| Blobs | 10 cm | yes | | yes |
+| Duotone | 10 cm | yes | yes | yes |
+| Spiral | 10 cm | yes | | |
+| Technical | 10 cm | yes | | |
+| Engrave | A4 | yes | yes | yes |
+| Etch | A4 | yes | yes | yes |
+| Triangles | A4 | yes | yes | yes |
+| Ridges | A4 | yes | | |
+| Growth | A4 | yes | | |
+
+- **CMYK** splits the picture into cyan, magenta, yellow and black, and draws the style once per ink. Where lines cross, the inks mix, so translucent pens work best.
+- **Black, red, green, blue** splits the picture into areas of similar tone, and each area gets a pen.
+- **Black and grey** uses two pens. Most styles give each kind of line its own pen; contours are black in the dark areas and grey in the light ones.
+
+Every film remembers its own density and contrast. To drop a film, delete its line in the `FILMS` list in `index.html`.
 
 The number on the shutter is how many sheets are left. Only a saved plot uses one up, and a half-used pack stays loaded when you close the app.
 
@@ -27,13 +46,13 @@ The number on the shutter is how many sheets are left. Only a saved plot uses on
 | Action | Does |
 | --- | --- |
 | Shutter | Saves the current view as an SVG and uses up one sheet |
-| Swipe right / left | More / fewer lines |
+| Swipe right / left | More / fewer lines (contour), or closer / wider spacing (all other styles) |
 | Swipe up / down | More / less contrast |
-| Hold, then drag | Places a focal point that the contours ring around |
+| Hold, then drag | Places a focal point that the lines gather around |
 | Crossed circle | Removes the focal point |
 | Arrows button | Switches between back and front camera |
 
-The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone) and four 0.3 mm pens, each on its own layer. On the normal films they are black, red, green and blue: the picture is split into areas of similar tone and each area gets a pen. On color film they are yellow, magenta, cyan and black, layered to mix (`mix-blend-mode: multiply`). The screen shows the whole picture, with empty bands where the phone has another shape.
+The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is. The screen shows the whole picture, with empty bands where the phone has another shape.
 
 ## What this fork changes
 
@@ -41,20 +60,21 @@ The aim is a camera, not an editor: point, press, plot. The changes are on the `
 
 **Added**
 
-- **Film packs.** Paper size is chosen by loading a pack with a fixed number of sheets, instead of in a settings menu. The 10 cm square with instant-photo margins is new.
-- **Color film.** Separate contours for cyan, magenta, yellow and black, mixed with multiply.
+- **Film packs.** Paper, style and inks are chosen together by loading a pack with a fixed number of sheets, instead of in a style carousel and a settings menu. The 10 cm square with instant-photo margins is new.
+- **CMYK films.** The style is drawn separately for cyan, magenta, yellow and black, mixed with multiply. Styles built on a regular pattern turn or shift it for each ink, so the pens don't draw the same lines.
+- **Black and grey films.**
 
 **Changed**
 
-- **One style.** Contour is always on. The style carousel and settings menu are gone.
+- **A fixed choice of styles.** Ten of the original's styles, each with fixed options. Only density, contrast and the focal point can be changed.
 - **The shutter saves.** It renders a finer plot than the live view and saves the SVG straight away, while the camera keeps running. In the original it freezes the frame, and plots are saved to a gallery first.
-- **Fixed pens.** Normal films always use the original's *Multi* coloring, with black, red, green and blue. Lines now change pen along smooth edges instead of in small steps, and very short pieces are merged into their neighbor.
+- **Fixed pens.** Black, red, green and blue films always use the original's *Multi* coloring. Lines now change pen along smooth edges instead of in small steps, and very short pieces are merged into their neighbor.
 - **Camera use.** The camera is released when the app is hidden or closed, and while no film is loaded.
 - **System fonts.** The page no longer loads Google Fonts, so nothing comes from other sites. Pictures and plots stay on your device unless you share them.
 
 **Removed**
 
-- All other styles, including Waves, Spiral, Flow and Hatch
+- All other styles, including Waves, Flow and Hatch
 - The gallery, editing saved plots, and loading photos or videos
 - Pinch zoom, the camera picture under the lines, and the source preview
 - Settings for paper, margin, pen width, inks, background and line wobble; the focal point always attracts

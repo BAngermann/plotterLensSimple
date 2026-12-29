@@ -1,8 +1,8 @@
 // plotterLens service worker.
-// The page is fetched network-first so every push to GitHub reaches people straight away;
+// The page and its script are fetched network-first so every push to GitHub reaches people straight away;
 // the cached copy is only used when offline. Icons are cache-first.
-const CACHE = "plotterlens-simple-v1";
-const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/favicon.svg"];
+const CACHE = "plotterlens-simple-v2";
+const CORE = ["./", "./index.html", "./styles.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/favicon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
@@ -27,6 +27,16 @@ self.addEventListener("fetch", (e) => {
       fetch(req, { cache: "no-cache" }) // always check GitHub for a newer page, skipping the browser's 10-minute cache
         .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put("./", copy)); return res; })
         .catch(() => caches.match("./").then((r) => r || caches.match("./index.html")))
+    );
+    return;
+  }
+
+  // The script goes with the page, so it is kept just as fresh.
+  if (url.origin === location.origin && url.pathname.endsWith(".js")) {
+    e.respondWith(
+      fetch(req, { cache: "no-cache" })
+        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; })
+        .catch(() => caches.match(req))
     );
     return;
   }

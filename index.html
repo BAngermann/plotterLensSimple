@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="plotterLens">
 <title>plotterLens</title>
-<meta name="description" content="Point your phone camera at something and save it as contour line art for a pen plotter.">
+<meta name="description" content="Point your phone camera at something and save it as line art for a pen plotter.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -46,19 +46,21 @@
   #flip { grid-column: 3; }
   .side svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Loading film: packs drawn to scale lie on the table, and the chosen one slides into the slot. */
-  #loader { --mm: min(.64px, .18vw, .078vh); position: fixed; inset: 0; background: var(--paper); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
-  #loader header { position: relative; z-index: 1; width: 100%; padding: calc(env(safe-area-inset-top) + 5vh) 24px 0; background: var(--paper); text-align: center; }
+  /* Loading film: the packs lie on a shelf, grouped by paper, and the chosen one slides into the slot. */
+  #loader { position: fixed; inset: 0; background: var(--paper); display: flex; flex-direction: column; }
+  #loader header { position: relative; z-index: 1; padding: calc(env(safe-area-inset-top) + 24px) 24px 0; background: var(--paper); text-align: center; }
   #loader h1 { margin: 0; font-size: 24px; font-weight: 650; line-height: 1.25; outline: none; }
   #loader p { margin: 4px 0 0; }
-  #slot { width: calc(var(--mm) * 210 + 28px); height: 12px; margin: 2.5vh auto 0; border-radius: 6px; background: var(--ink); }
-  #packs { flex: 1; display: grid; grid-template-columns: auto auto; place-content: space-evenly center; column-gap: 32px; padding: 8px 16px calc(env(safe-area-inset-bottom) + 8px); }
-  .pack { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: calc(var(--mm) * 297 + 62px); min-width: 112px; background: none; color: inherit; }
-  .pack i { position: relative; width: calc(var(--mm) * var(--w)); height: calc(var(--mm) * var(--h)); margin-bottom: 8px; background: #fffdf8; }
-  .pack i::after { content: ""; position: absolute; inset: calc(var(--mm) * var(--top)) calc(var(--mm) * var(--side)) calc(var(--mm) * var(--bottom)); background: linear-gradient(var(--p1) 25%, var(--p2) 0 50%, var(--p3) 0 75%, var(--p4) 0) bottom / 100% 12px no-repeat #d9d1c0; }
-  .pack b { font-size: 17px; font-weight: 650; }
-  .pack span { transition: opacity .15s; }
-  #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
+  #slot { width: 128px; height: 12px; margin: 16px auto 0; border-radius: 6px; background: var(--ink); }
+  #packs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(env(safe-area-inset-bottom) + 24px); }
+  #packs h2 { margin: 28px 0 0; font-size: 17px; font-weight: 650; text-align: center; }
+  .shelf { display: grid; grid-template-columns: repeat(auto-fit, 104px); justify-content: center; gap: 4px 12px; }
+  .pack { display: flex; flex-direction: column; align-items: center; padding: 26px 0 8px; background: none; color: inherit; }
+  .pack canvas { width: 92px; aspect-ratio: var(--ar); background: #fffdf8; }
+  .pack b { margin-top: 8px; font-weight: 600; line-height: 1.2; }
+  .pack span { display: flex; gap: 4px; margin-top: 5px; }
+  .pack span i { width: 10px; height: 10px; border-radius: 50%; }
+  #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
 
   /* Phone held sideways: controls move to the right edge, under the thumb. */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -67,16 +69,14 @@
     #flip { grid-column: 1; grid-row: 1; }
     #unfocus { grid-column: 1; grid-row: 3; }
     #toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }
-    #loader { --mm: .12vh; }
-    #loader header { padding-top: calc(env(safe-area-inset-top) + 16px); }
-    #slot { margin-top: 12px; }
-    #packs { grid-template-columns: repeat(4, auto); }
+    #loader header { padding-top: calc(env(safe-area-inset-top) + 12px); }
+    #slot { margin-top: 10px; }
   }
   @media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="view" role="img" aria-label="Live contour plot"></canvas></div>
+<div id="stage"><canvas id="view" role="img" aria-label="Live plot"></canvas></div>
 <div id="mark"></div>
 <div id="notice" role="status">Starting camera…</div>
 <div id="flash"></div>
@@ -91,6 +91,7 @@
   <header><h1 id="loadTitle" tabindex="-1"></h1><p>Pick a pack to put in the camera.</p><div id="slot"></div></header>
   <div id="packs"></div>
 </div>
+<script src="styles.js"></script>
 <script>
 (() => {
   "use strict";
@@ -98,43 +99,69 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
   // ---------------- settings ----------------
-  const PEN = 0.3; // mm
-  // Film packs: paper size and blank margins [top, sides, bottom] in mm, and how many sheets are in a pack.
-  // The square has the frame of an instant photo: narrow all round with a deep strip at the bottom.
-  const FILMS = {
-    square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10 },
-    a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3 }
+  // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
+  // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
+  const PAPERS = {
+    square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10, spacing: [0.8, 6] },
+    a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3, spacing: [1.5, 10] }
   };
-  // Color films: the same papers, drawn in four inks that mix on the paper. lines: how many each color starts with.
-  FILMS.square10c = { ...FILMS.square10, name: "10 cm color", file: "10cm-color", color: true, lines: 14 };
-  FILMS.a4c = { ...FILMS.a4, name: "A4 color", file: "a4-color", color: true, lines: 30 };
+  // Every film is one line: a style on the one paper it suits, with its inks, and how it starts out: contour lines
+  // per ink, or for all other styles the line spacing in mm. Delete a line to drop a film.
+  const FILMS = Object.fromEntries([
+    ["square10", "contour", "rgbk", 8],
+    ["square10", "contour", "bw", 8],
+    ["square10", "contour", "cmyk", 14],
+    ["square10", "blobs", "bw", 1.5],
+    ["square10", "blobs", "cmyk", 1.5],
+    ["square10", "duotone", "cmyk", 2],
+    ["square10", "duotone", "rgbk", 2],
+    ["square10", "duotone", "bw", 2],
+    ["square10", "spiral", "cmyk", 2],
+    ["square10", "technical", "cmyk", 2],
+    ["a4", "contour", "cmyk", 30],
+    ["a4", "contour", "rgbk", 14],
+    ["a4", "engrave", "bw", 3.5],
+    ["a4", "engrave", "rgbk", 3.5],
+    ["a4", "engrave", "cmyk", 3.5],
+    ["a4", "etch", "cmyk", 3.5],
+    ["a4", "etch", "rgbk", 3.5],
+    ["a4", "etch", "bw", 3.5],
+    ["a4", "tris", "cmyk", 3.5],
+    ["a4", "tris", "rgbk", 3.5],
+    ["a4", "tris", "bw", 3.5],
+    ["a4", "ridges", "cmyk", 2.5],
+    ["a4", "growth", "cmyk", 1.8]
+  ].map(([paper, style, inks, start]) => [`${style}-${inks}-${paper}`, { ...PAPERS[paper], paper, style, inks, start }]));
+  const INK_NAMES = { cmyk: "CMYK", rgbk: "black, red, green, blue", bw: "black and grey" };
   const PAPER = "#ebe5d9", BAND = "#d5ccba";
-  const MIN_RUN = 2; // mm: a line does not change pen for less than this
-  const PENS = [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]];
-  const INKS = [["yellow", "#ffe600"], ["magenta", "#e6007e"], ["cyan", "#00a4e4"], ["black", "#1a1a1a"]]; // color film, plotted lightest first
-  const BLACK = 8 / 30; // black lines for every line of a color
-  const TONE_PENS = [3, 1, 2, 3, 0]; // preferred pen for each tone step, lightest to darkest
   const LIVE_RES = 180, SAVE_RES = 320; // samples across the short side: quick for the live view, finer for the saved plot
-  const LEVELS = [2, 200], COLOR_LEVELS = [2, 100], CONTRAST = [0.4, 3];
+  const CONTRAST = [0.4, 3];
   const KEY = "plotterlens-simple";
-  const S = { levels: 8, contrast: 1.3, film: null, left: 0, color: {} }; // film: the pack in the camera, left: its unexposed sheets
-  for (const id in FILMS) if (FILMS[id].color) S.color[id] = { levels: FILMS[id].lines, contrast: 1.3 }; // color films keep their own settings
+  const isContour = (film) => film.style === "contour";
+  const limits = (film) => (!isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
+  // film: the pack in the camera, left: its unexposed sheets. Every film keeps its own settings.
+  const S = { film: null, left: 0, tune: {} };
+  for (const id in FILMS) S.tune[id] = { amount: FILMS[id].start, contrast: 1.3 };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-    if (Number.isFinite(saved.levels)) S.levels = clamp(Math.round(saved.levels), ...LEVELS);
-    if (Number.isFinite(saved.contrast)) S.contrast = clamp(saved.contrast, ...CONTRAST);
-    for (const id in S.color) {
-      const c = saved.color && saved.color[id]; if (!c) continue;
-      if (Number.isFinite(c.levels)) S.color[id].levels = clamp(Math.round(c.levels), ...COLOR_LEVELS);
-      if (Number.isFinite(c.contrast)) S.color[id].contrast = clamp(c.contrast, ...CONTRAST);
+    if (!saved.tune) { // saved by a version that only had contour films
+      const was = { square10: "contour-rgbk-square10", a4: "contour-rgbk-a4", square10c: "contour-cmyk-square10", a4c: "contour-cmyk-a4" };
+      saved.film = was[saved.film]; saved.tune = {};
+      for (const [old, id] of Object.entries(was)) {
+        const t = old.endsWith("c") ? saved.color && saved.color[old] : saved;
+        if (t) saved.tune[id] = { amount: t.levels, contrast: t.contrast };
+      }
+    }
+    for (const id in FILMS) {
+      const t = saved.tune[id]; if (!t) continue;
+      if (Number.isFinite(t.amount)) S.tune[id].amount = clamp(isContour(FILMS[id]) ? Math.round(t.amount) : t.amount, ...limits(FILMS[id]));
+      if (Number.isFinite(t.contrast)) S.tune[id].contrast = clamp(t.contrast, ...CONTRAST);
     }
     if (Object.hasOwn(FILMS, saved.film) && saved.left >= 1) { S.film = saved.film; S.left = Math.min(Math.floor(saved.left), FILMS[S.film].sheets); }
   } catch (e) {}
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
-  const isColor = () => !!S.film && !!FILMS[S.film].color;
-  const tune = () => (isColor() ? S.color[S.film] : S); // the settings the swipes change
-  const pens = () => (isColor() ? INKS : PENS);
-  const blackLines = (levels) => Math.max(1, Math.round(levels * BLACK));
+  const film = () => FILMS[S.film];
+  const tune = () => S.tune[S.film]; // the settings the swipes change
   let focus = null; // focal point as a 0..1 position in the drawing area
 
   // ---------------- sheet and screen ----------------
@@ -145,7 +172,7 @@
   function layout() {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h || !S.film) return;
-    const { short, long, margin: [top, side, bottom] } = FILMS[S.film], wide = w > h, W = wide ? long : short, H = wide ? short : long;
+    const { short, long, margin: [top, side, bottom] } = film(), wide = w > h, W = wide ? long : short, H = wide ? short : long;
     if (sheet && sheet.wide !== wide) setFocus(null); // the picture is framed differently after turning the phone
     sheet = { W, H, wide, mx: side, my: top, dw: W - 2 * side, dh: H - top - bottom };
     const btn = shutter.getBoundingClientRect(), beside = btn.left > w * 0.6; // buttons at the right edge or at the bottom
@@ -170,240 +197,7 @@
     for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
     return { gray, px, w, h };
   }
-  // Darkness 0..1, stretched to the picture's own range before contrast is applied.
-  function darkness(gray) {
-    const n = gray.length, hist = new Uint32Array(256);
-    for (let i = 0; i < n; i++) hist[Math.min(255, (gray[i] * 255) | 0)]++;
-    let lo = 0, hi = 255;
-    for (let k = 0, acc = 0; k < 256; k++) { acc += hist[k]; if (acc >= n * 0.02) { lo = k; break; } }
-    for (let k = 255, acc = 0; k >= 0; k--) { acc += hist[k]; if (acc >= n * 0.02) { hi = k; break; } }
-    lo /= 255; hi /= 255;
-    const rng = Math.max(hi - lo, 0.08), out = new Float32Array(n);
-    for (let i = 0; i < n; i++) out[i] = 1 - clamp(((gray[i] - lo) / rng - 0.5) * tune().contrast + 0.5, 0, 1);
-    return out;
-  }
-  function boxBlur(src, w, h, r) {
-    const tmp = new Float32Array(w * h), out = new Float32Array(w * h), k = 2 * r + 1;
-    for (let y = 0; y < h; y++) {
-      let acc = 0;
-      for (let x = -r; x <= r; x++) acc += src[y * w + clamp(x, 0, w - 1)];
-      for (let x = 0; x < w; x++) { tmp[y * w + x] = acc / k; acc += src[y * w + Math.min(w - 1, x + r + 1)] - src[y * w + Math.max(0, x - r)]; }
-    }
-    for (let x = 0; x < w; x++) {
-      let acc = 0;
-      for (let y = -r; y <= r; y++) acc += tmp[clamp(y, 0, h - 1) * w + x];
-      for (let y = 0; y < h; y++) { out[y * w + x] = acc / k; acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]; }
-    }
-    return out;
-  }
-
-  // ---------------- contours: lines of equal tone, as { pen, pts: [x0, y0, x1, y1, ...] } in mm ----------------
-  // The pens are picked from areas, a grab at live resolution, so a saved plot has the colours seen on screen.
-  function contours(shot, areas) {
-    if (isColor()) return colorContours(shot);
-    const { gray, w, h } = shot;
-    const F = boxBlur(boxBlur(darkness(gray), w, h, 1), w, h, 1);
-    if (focus) hill(F, w, h, 1);
-    return colour(isoMulti(F, w, h, steps(S.levels)).flat(), penMap(darkness(areas.gray), areas.w, areas.h));
-  }
-  const steps = (n) => Array.from({ length: n }, (_, k) => (k + 1) / (n + 1));
-  // Blend the tone into a hill at the focal point, so contours ring around it.
-  function hill(F, w, h, top) {
-    const { dw, dh } = sheet, R = 0.56 * Math.min(dw, dh);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const t = Math.hypot(((i + 0.5) / w - focus.x) * dw, ((j + 0.5) / h - focus.y) * dh) / R;
-      const a = 0.85 * Math.exp(-t * t * 1.2), c = j * w + i;
-      F[c] = F[c] * (1 - a) + top * (1 - t) * a;
-    }
-  }
-  // Color film: the picture is split into yellow, magenta, cyan and black ink, and each ink gets its own contours.
-  function colorContours({ gray, px, w, h }) {
-    const n = w * h, { levels, contrast } = tune(), F = INKS.map(() => new Float32Array(n)), hist = new Uint32Array(256);
-    for (let i = 0, j = 0; i < n; i++, j += 4) {
-      const top = Math.max(px[j], px[j + 1], px[j + 2]); // what all three inks share is printed in black instead
-      F[3][i] = top / 255;
-      for (let c = 0; c < 3; c++) { const v = top - px[j + 2 - c]; F[c][i] = v / 255; hist[v]++; }
-    }
-    // One stretch for all three colors, so a strong color stays stronger than a weak one.
-    let hi = 255;
-    for (let acc = 0; hi > 20; hi--) { acc += hist[hi]; if (acc >= 3 * n * 0.015) break; }
-    const gain = 255 / hi * contrast / 1.3, soft = Math.max(1, Math.round(Math.min(w, h) / 160)), out = [];
-    const shortest = 0.04 * Math.min(sheet.dw, sheet.dh); // mm: leave out specks
-    F.forEach((f, pen) => {
-      const black = pen === 3, r = black ? 1 : soft;
-      const ink = black ? darkness(f) : f.map((v) => Math.min(1, v * gain)), B = boxBlur(boxBlur(ink, w, h, r), w, h, r);
-      if (focus) { // the rings take the color of what is under the focal point
-        const at = B[Math.min(h - 1, (focus.y * h) | 0) * w + Math.min(w - 1, (focus.x * w) | 0)];
-        hill(B, w, h, black ? Math.max(at, 0.4) : at);
-      }
-      for (const pts of isoMulti(B, w, h, steps(black ? blackLines(levels) : levels)).flat()) {
-        let len = 0;
-        for (let i = 2; i < pts.length && len < shortest; i += 2) len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-        if (len >= shortest) out.push({ pen, pts });
-      }
-    });
-    return out;
-  }
-  // Marching squares for all levels in one pass.
-  function isoMulti(F, w, h, levels) {
-    const L = levels.length, V0 = w * h, segs = levels.map(() => []);
-    const lv0 = levels[0], lvN = levels[L - 1];
-    for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
-      const a = F[j * w + i], b = F[j * w + i + 1], c = F[(j + 1) * w + i + 1], d = F[(j + 1) * w + i];
-      const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
-      if (hi <= lv0 || lo > lvN) continue;
-      let k0 = 0, k1 = L; // first level >= lo
-      while (k0 < k1) { const m = (k0 + k1) >> 1; if (levels[m] < lo) k0 = m + 1; else k1 = m; }
-      for (let k = k0; k < L && levels[k] < hi; k++) {
-        const lv = levels[k], sg = segs[k];
-        const idx = (a > lv ? 1 : 0) | (b > lv ? 2 : 0) | (c > lv ? 4 : 0) | (d > lv ? 8 : 0);
-        if (idx === 0 || idx === 15) continue;
-        const t = (p, q) => (q === p ? 0.5 : (lv - p) / (q - p));
-        const T = () => [j * w + i, i + t(a, b), j];
-        const R = () => [V0 + j * w + i + 1, i + 1, j + t(b, c)];
-        const Bo = () => [(j + 1) * w + i, i + t(d, c), j + 1];
-        const Lf = () => [V0 + j * w + i, i, j + t(a, d)];
-        switch (idx) {
-          case 1: case 14: sg.push(Lf(), T()); break;
-          case 2: case 13: sg.push(T(), R()); break;
-          case 3: case 12: sg.push(Lf(), R()); break;
-          case 4: case 11: sg.push(R(), Bo()); break;
-          case 5: sg.push(Lf(), T(), R(), Bo()); break;
-          case 6: case 9: sg.push(T(), Bo()); break;
-          case 7: case 8: sg.push(Lf(), Bo()); break;
-          case 10: sg.push(T(), R(), Lf(), Bo()); break;
-        }
-      }
-    }
-    return segs.map((sg) => chainSegs(sg, w, h));
-  }
-  // Join segments that share an edge into continuous lines (fewer pen lifts).
-  function chainSegs(segs, w, h) {
-    const n = segs.length / 2, byKey = new Map();
-    for (let s = 0; s < n; s++) for (const e of [segs[2 * s], segs[2 * s + 1]]) { const l = byKey.get(e[0]); if (l) l.push(s); else byKey.set(e[0], [s]); }
-    const used = new Uint8Array(n), out = [];
-    for (let s0 = 0; s0 < n; s0++) {
-      if (used[s0]) continue;
-      used[s0] = 1;
-      const chain = [segs[2 * s0], segs[2 * s0 + 1]];
-      for (let pass = 0; pass < 2; pass++) {
-        for (;;) {
-          const end = chain[chain.length - 1];
-          let nxt = -1;
-          for (const s of byKey.get(end[0])) if (!used[s]) { nxt = s; break; }
-          if (nxt < 0) break;
-          used[nxt] = 1;
-          const p = segs[2 * nxt], q = segs[2 * nxt + 1];
-          chain.push(p[0] === end[0] ? q : p);
-        }
-        chain.reverse();
-      }
-      const pts = [];
-      for (const p of chain) pts.push(sheet.mx + (p[1] + 0.5) / w * sheet.dw, sheet.my + (p[2] + 0.5) / h * sheet.dh);
-      if (pts.length >= 6) out.push(pts);
-    }
-    return out;
-  }
-
-  // ---------------- pens: the picture is split into areas of similar tone, one pen per area ----------------
-  // Each connected area of one tone step is a patch, and small patches fold into the neighbour they share
-  // most edge with. Patches take their tone's preferred pen, or the next free one if a touching patch has it.
-  function penMap(dark, w, h) {
-    const n = w * h, L = TONE_PENS.length, N = PENS.length, minA = n * 0.0026;
-    const a = boxBlur(boxBlur(dark, w, h, 2), w, h, 2), q = new Uint8Array(n);
-    for (let i = 0; i < n; i++) q[i] = clamp(Math.floor(a[i] * L), 0, L - 1);
-    const lab = new Int32Array(n).fill(-1), size = [], tone = [], stack = [];
-    for (let i = 0; i < n; i++) {
-      if (lab[i] >= 0) continue;
-      const id = size.length, v = q[i];
-      let cnt = 0; lab[i] = id; stack.push(i);
-      const visit = (j) => { if (lab[j] < 0 && q[j] === v) { lab[j] = id; stack.push(j); } };
-      while (stack.length) {
-        const j = stack.pop(), x = j % w; cnt++;
-        if (x > 0) visit(j - 1);
-        if (x < w - 1) visit(j + 1);
-        if (j >= w) visit(j - w);
-        if (j + w < n) visit(j + w);
-      }
-      size.push(cnt); tone.push(v);
-    }
-    const R = size.length, par = Int32Array.from(size, (_, k) => k), sz = size.slice();
-    const find = (k) => { while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; };
-    const adj = size.map(() => new Map()); // neighbouring patch -> length of the shared edge
-    const edge = (u, v) => { if (u !== v) { adj[u].set(v, (adj[u].get(v) || 0) + 1); adj[v].set(u, (adj[v].get(u) || 0) + 1); } };
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-      if (x < w - 1) edge(lab[i], lab[i + 1]);
-      if (y < h - 1) edge(lab[i], lab[i + w]);
-    }
-    const ids = size.map((_, k) => k);
-    for (const k of ids.slice().sort((u, v) => size[u] - size[v])) { // fold small patches away, smallest first
-      const root = find(k);
-      if (sz[root] >= minA) continue;
-      const tally = new Map();
-      let best = -1, most = 0;
-      for (const [o, c] of adj[k]) {
-        const ro = find(o); if (ro === root) continue;
-        const t = (tally.get(ro) || 0) + c; tally.set(ro, t);
-        if (t > most) { most = t; best = ro; }
-      }
-      if (best >= 0) { par[root] = best; sz[best] += sz[root]; }
-    }
-    const near = size.map(() => new Set());
-    adj.forEach((m, u) => { for (const v of m.keys()) if (find(u) !== find(v)) near[find(u)].add(find(v)); });
-    const pen = new Int8Array(R).fill(-1);
-    for (const k of ids.filter((k) => find(k) === k).sort((u, v) => sz[v] - sz[u])) { // largest first
-      const taken = new Set([...near[k]].map((o) => pen[o])), pref = TONE_PENS[tone[k]];
-      pen[k] = pref;
-      for (let c = 0; c < N; c++) if (!taken.has((pref + c) % N)) { pen[k] = (pref + c) % N; break; }
-    }
-    // Pen at a point in mm. The edge between two areas is where the smooth tone passes from one step to the
-    // next, not the side of a grid cell: of the four cells around the point, take the one whose step fits best.
-    const { dw, dh, mx, my } = sheet;
-    return (x, y) => {
-      const u = clamp((x - mx) / dw * w - 0.5, 0, w - 1), v = clamp((y - my) / dh * h - 0.5, 0, h - 1);
-      const i0 = Math.min(u | 0, w - 2), j0 = Math.min(v | 0, h - 2), fu = u - i0, fv = v - j0, c = j0 * w + i0;
-      const cells = [c, c + 1, c + w, c + w + 1], near = [(1 - fu) * (1 - fv), fu * (1 - fv), (1 - fu) * fv, fu * fv];
-      const t = (a[c] * near[0] + a[c + 1] * near[1] + a[c + w] * near[2] + a[c + w + 1] * near[3]) * L;
-      let best = 0, miss = Infinity;
-      for (let k = 0; k < 4; k++) {
-        const m = Math.max(q[cells[k]] - t, t - q[cells[k]] - 1, 0);
-        if (m < miss - 1e-9 || (m < miss + 1e-9 && near[k] > near[best])) { miss = m; best = k; }
-      }
-      return pen[find(lab[cells[best]])];
-    };
-  }
-  // A line that stays (mostly) in one pen's areas keeps that pen; one that crosses areas is cut at the edge.
-  function colour(lines, penAt) {
-    const step = 0.5, out = [];
-    for (const q of lines) {
-      const pens = [penAt(q[0], q[1])], xy = [q[0], q[1]], count = PENS.map(() => 0); // the line in short steps
-      for (let i = 2; i < q.length; i += 2) {
-        const ax = q[i - 2], ay = q[i - 1], dx = q[i] - ax, dy = q[i + 1] - ay, m = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step));
-        for (let k = 1; k <= m; k++) { const x = ax + dx * k / m, y = ay + dy * k / m; xy.push(x, y); pens.push(penAt(x, y)); }
-      }
-      for (const p of pens) count[p]++;
-      const top = count.indexOf(Math.max(...count));
-      if (count[top] >= pens.length * 0.8) { out.push({ pen: top, pts: q }); continue; }
-      const runs = []; // [first step, pen, length in mm]
-      for (let i = 0; i < pens.length; i++) {
-        const last = runs[runs.length - 1], d = i ? Math.hypot(xy[2 * i] - xy[2 * i - 2], xy[2 * i + 1] - xy[2 * i - 1]) : 0;
-        if (last && last[1] === pens[i]) last[2] += d; else runs.push([i, pens[i], d]);
-      }
-      const kept = []; // short runs carry on in the pen before them
-      for (const r of runs) {
-        const last = kept[kept.length - 1];
-        if (last && (r[2] < MIN_RUN || r[1] === last[1])) last[2] += r[2];
-        else if (last && last[2] < MIN_RUN) { last[1] = r[1]; last[2] += r[2]; } // a short start joins what follows
-        else kept.push(r);
-      }
-      kept.forEach(([from, pen], k) => {
-        const to = k + 1 < kept.length ? kept[k + 1][0] : pens.length;
-        const pts = xy.slice(Math.max(0, from - 1) * 2, to * 2); // start where the last piece ended, so there is no gap
-        if (pts.length >= 4) out.push({ pen, pts });
-      });
-    }
-    return out;
-  }
+  const plot = (shot, areas) => Plot.render(film(), shot, areas, sheet, tune(), focus);
 
   // ---------------- live view ----------------
   let frame = null, dirty = false, lastGrab = 0, gap = 120;
@@ -413,10 +207,13 @@
     ctx.fillStyle = BAND; ctx.fillRect(0, 0, view.width, view.height);
     ctx.setTransform(k, 0, 0, k, screen.x * screen.dpr, screen.y * screen.dpr);
     ctx.fillStyle = PAPER; ctx.fillRect(sheet.mx, sheet.my, sheet.dw, sheet.dh);
-    ctx.lineWidth = Math.max(PEN, 1 / k); ctx.lineCap = ctx.lineJoin = "round";
-    if (isColor()) ctx.globalCompositeOperation = "multiply"; // crossing inks darken each other, as on paper
-    pens().forEach(([, ink], pen) => {
-      ctx.strokeStyle = ink;
+    ink(ctx, paths, film().inks, Math.max(Plot.PEN, 1 / k));
+  }
+  function ink(ctx, paths, inks, width) {
+    ctx.lineWidth = width; ctx.lineCap = ctx.lineJoin = "round";
+    if (inks === "cmyk") ctx.globalCompositeOperation = "multiply"; // crossing inks darken each other, as on paper
+    Plot.INKS[inks].forEach(([, color], pen) => {
+      ctx.strokeStyle = color;
       ctx.beginPath();
       for (const p of paths) {
         if (p.pen !== pen) continue;
@@ -435,7 +232,7 @@
     if (!dirty) return;
     dirty = false;
     const t0 = performance.now();
-    draw(frame ? contours(frame, frame) : []);
+    draw(frame ? plot(frame, frame) : []);
     gap = Math.max(120, (performance.now() - t0) * 1.5); // slower phones or dense plots refresh less often
   }
 
@@ -450,7 +247,13 @@
   function notice(text) { $("notice").textContent = text; $("notice").hidden = !text; }
 
   // ---------------- gestures ----------------
-  function setLevels(v) { const n = clamp(Math.round(v), ...(isColor() ? COLOR_LEVELS : LEVELS)); tune().levels = n; show("hud", isColor() ? `Lines ${n} per color, ${blackLines(n)} black` : "Lines " + n); dirty = true; }
+  // more: 2 for twice as dense as at the start of the swipe
+  function setAmount(from, more) {
+    const contour = isContour(film());
+    const n = clamp(contour ? Math.round(from * more) : Math.round(from / Math.sqrt(more) * 20) / 20, ...limits(film()));
+    tune().amount = n; dirty = true;
+    show("hud", !contour ? `Spacing ${n.toFixed(2)} mm` : film().inks === "cmyk" ? `Lines ${n} per color, ${Plot.blackLines(n)} black` : "Lines " + n);
+  }
   function setContrast(v) { const c = clamp(Math.round(v * 20) / 20, ...CONTRAST); tune().contrast = c; show("hud", "Contrast " + c.toFixed(2) + "×"); dirty = true; }
   function setFocus(p) { focus = p; $("unfocus").hidden = !p; if (!p) $("mark").classList.remove("on"); dirty = true; }
   function focusAt(x, y) {
@@ -466,7 +269,7 @@
   stage.addEventListener("pointerdown", (e) => {
     if (g || e.button) return;
     stage.setPointerCapture(e.pointerId);
-    g = { id: e.pointerId, type: "maybe", x: e.clientX, y: e.clientY, levels: tune().levels, contrast: tune().contrast };
+    g = { id: e.pointerId, type: "maybe", x: e.clientX, y: e.clientY, amount: tune().amount, contrast: tune().contrast };
     const mine = g;
     g.timer = setTimeout(() => {
       if (g !== mine || g.type !== "maybe" || !frame) return;
@@ -478,7 +281,7 @@
     if (!g || e.pointerId !== g.id) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (g.type === "maybe" && Math.hypot(dx, dy) > 10) { clearTimeout(g.timer); g.type = Math.abs(dx) > Math.abs(dy) ? "lines" : "contrast"; }
-    if (g.type === "lines") setLevels(g.levels * Math.pow(2, dx / Math.max(innerWidth, 300) * 4)); // doubles every quarter of the screen
+    if (g.type === "lines") setAmount(g.amount, Math.pow(2, dx / Math.max(innerWidth, 300) * 4)); // doubles every quarter of the screen
     else if (g.type === "contrast") setContrast(g.contrast - dy / Math.max(innerHeight, 400) * 3);
     else if (g.type === "focus") focusAt(e.clientX, e.clientY);
   });
@@ -567,7 +370,13 @@
     $("loadTitle").textContent = title;
     $("loader").classList.remove("loading"); $("loader").hidden = false;
     $("bar").inert = $("stage").inert = true;
-    $("loadTitle").focus();
+    const last = S.film && document.getElementById(S.film);
+    if (last) { // bring the last pack into view, moving only the shelf
+      const box = $("packs").getBoundingClientRect(), r = last.getBoundingClientRect();
+      $("packs").scrollTop += r.top + r.height / 2 - box.top - box.height / 2;
+    }
+    $("loadTitle").focus({ preventScroll: true });
+    drawLabels();
   }
   async function loadFilm(id, pack) {
     if ($("loader").classList.contains("loading")) return;
@@ -584,28 +393,67 @@
     }
     pack.classList.remove("chosen"); $("loader").hidden = true;
     $("bar").inert = $("stage").inert = false;
-    show("toast", `${FILMS[id].name} loaded, ${plural(S.left)}`, 2200);
+    show("toast", `${title(film())} loaded, ${plural(S.left)}`, 2200);
     if (stream) hint();
   }
-  for (const [id, film] of Object.entries(FILMS)) {
-    const pack = document.createElement("button"), box = document.createElement("i"), name = document.createElement("b"), n = document.createElement("span");
-    pack.className = "pack"; name.textContent = film.name; n.textContent = plural(film.sheets);
-    box.style.setProperty("--w", film.short); box.style.setProperty("--h", film.long);
-    ["--top", "--side", "--bottom"].forEach((k, i) => box.style.setProperty(k, film.margin[i]));
-    (film.color ? INKS : PENS).forEach(([, ink], i) => box.style.setProperty("--p" + (i + 1), ink));
-    // One outlined edge per sheet, so the stack is as thick as the pack is full.
-    box.style.boxShadow = Array.from({ length: film.sheets }, (_, i) => `0 ${-3 * i}px 0 #fffdf8, 0 ${-3 * i}px 0 1px #17321b`).join(", ");
-    pack.append(box, name, n);
-    pack.addEventListener("click", () => loadFilm(id, pack));
-    $("packs").append(pack);
+  const title = (f) => `${Plot.STYLES[f.style].name}, ${INK_NAMES[f.inks]}`;
+  for (const paper in PAPERS) {
+    const h = document.createElement("h2"), shelf = document.createElement("div"), { name, sheets, short, long } = PAPERS[paper];
+    h.textContent = `${name}, ${plural(sheets)}`; shelf.className = "shelf";
+    for (const [id, f] of Object.entries(FILMS)) {
+      if (f.paper !== paper) continue;
+      const pack = document.createElement("button"), label = document.createElement("canvas"), b = document.createElement("b"), dots = document.createElement("span");
+      pack.id = id; pack.className = "pack"; pack.setAttribute("aria-label", `${title(f)}, ${name}, ${plural(sheets)}`);
+      label.style.setProperty("--ar", `${short} / ${long}`);
+      // One outlined edge per sheet, so the stack is as thick as the pack is full.
+      label.style.boxShadow = Array.from({ length: sheets }, (_, i) => `0 ${-2 * i}px 0 #fffdf8, 0 ${-2 * i}px 0 1px #17321b`).join(", ");
+      b.textContent = Plot.STYLES[f.style].name;
+      for (const [, color] of Plot.INKS[f.inks]) { const i = document.createElement("i"); i.style.background = color; dots.append(i); }
+      pack.append(label, b, dots);
+      pack.addEventListener("click", () => loadFilm(id, pack));
+      shelf.append(pack);
+    }
+    if (shelf.children.length) $("packs").append(h, shelf);
+  }
+  // The label on a pack is a small plot of an apple in the film's own style. Drawn one at a time, once.
+  let labels = null;
+  async function drawLabels() {
+    if (labels) return;
+    labels = Object.keys(FILMS);
+    for (const id of labels) {
+      await new Promise((r) => setTimeout(r));
+      const f = FILMS[id], [top, side, bottom] = f.margin, k = f.paper === "a4" ? 0.5 : 1; // fewer, wider lines than a real sheet
+      const s = { mx: side * k, my: top * k, dw: (f.short - 2 * side) * k, dh: (f.long - top - bottom) * k };
+      const label = document.getElementById(id).querySelector("canvas"), c = label.getContext("2d"), px = 276 / (f.short * k);
+      label.width = 276; label.height = Math.round(f.long * k * px);
+      const shot = apple(s.dw / s.dh);
+      c.setTransform(px, 0, 0, px, 0, 0);
+      ink(c, Plot.render(f, shot, shot, s, { amount: isContour(f) ? Math.max(6, f.start / 2) : f.start * (k < 1 ? 0.8 : 1.5), contrast: 1.3 }, null), f.inks, 2 / px);
+    }
+  }
+  function apple(ar) {
+    const w = Math.round(120 * Math.max(1, ar)), h = Math.round(120 * Math.max(1, 1 / ar)), cv = document.createElement("canvas"), c = cv.getContext("2d");
+    cv.width = w; cv.height = h;
+    const shade = (x, y, r0, r1, ...stops) => { const g = c.createRadialGradient(x, y, r0, x, y, r1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; };
+    const oval = (x, y, rx, ry, a, fill) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
+    const x = w / 2, y = h * 0.56, r = Math.min(w, h) * 0.31;
+    c.fillStyle = "#cfe6f4"; c.fillRect(0, 0, w, h);
+    c.fillStyle = "#f3e3b4"; c.fillRect(0, y + r * 0.55, w, h);
+    oval(x + r * 0.35, y + r * 0.95, r * 1.15, r * 0.24, 0, "#7d6a4a");
+    const red = shade(x - r * 0.4, y - r * 0.4, 0, r * 1.7, "#ffe2b8", "#f0532d", "#c01f1c", "#4a0a12");
+    oval(x - r * 0.32, y, r * 0.7, r * 0.95, 0.12, red); oval(x + r * 0.32, y, r * 0.7, r * 0.95, -0.12, red);
+    c.strokeStyle = "#3a2412"; c.lineWidth = r * 0.11; c.beginPath(); c.moveTo(x, y - r * 0.72); c.quadraticCurveTo(x, y - r * 1.1, x + r * 0.12, y - r * 1.35); c.stroke();
+    oval(x + r * 0.48, y - r * 1.15, r * 0.4, r * 0.17, -0.45, "#3f8f2e");
+    const px = c.getImageData(0, 0, w, h).data;
+    return { px, w, h, gray: Float32Array.from({ length: w * h }, (_, i) => (0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2]) / 255) };
   }
 
   // ---------------- shutter: render a finer plot and save it ----------------
   function buildSVG(paths) { // one layer per pen, so plotter software can pause for a pen change
     const f = (n) => +n.toFixed(2);
     let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${sheet.W}mm" height="${sheet.H}mm" viewBox="0 0 ${sheet.W} ${sheet.H}">\n`;
-    const mix = isColor() ? ' style="mix-blend-mode:multiply"' : ""; // shows on screen how the inks mix
-    pens().forEach(([name, ink], pen) => {
+    const mix = film().inks === "cmyk" ? ' style="mix-blend-mode:multiply"' : ""; // shows on screen how the inks mix
+    Plot.INKS[film().inks].forEach(([name, ink], pen) => {
       let d = "";
       for (const p of paths) {
         if (p.pen !== pen) continue;
@@ -613,13 +461,13 @@
         d += "M" + f(q[0]) + " " + f(q[1]);
         for (let i = 2; i < q.length; i += 2) d += "L" + f(q[i]) + " " + f(q[i + 1]);
       }
-      if (d) s += `<g id="pen${pen + 1}" inkscape:groupmode="layer" inkscape:label="${pen + 1} pen ${pen + 1} ${name} (${ink})" fill="none" stroke="${ink}" stroke-width="${PEN}" stroke-linecap="round" stroke-linejoin="round"${mix}><path d="${d}"/></g>\n`;
+      if (d) s += `<g id="pen${pen + 1}" inkscape:groupmode="layer" inkscape:label="${pen + 1} pen ${pen + 1} ${name} (${ink})" fill="none" stroke="${ink}" stroke-width="${Plot.PEN}" stroke-linecap="round" stroke-linejoin="round"${mix}><path d="${d}"/></g>\n`;
     });
     return s + "</svg>\n";
   }
   function fileName() {
     const t = new Date(), p = (n) => String(n).padStart(2, "0");
-    return `plotterlens-${FILMS[S.film].file}${sheet.W > sheet.H ? "-landscape" : ""}-contour-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.svg`;
+    return `plotterlens-${film().file}${sheet.W > sheet.H ? "-landscape" : ""}-${film().style}-${film().inks}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.svg`;
   }
   async function save(name, svg) {
     const file = new File([svg], name, { type: "image/svg+xml" });
@@ -645,7 +493,7 @@
       const fl = $("flash"); fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on");
       if (navigator.vibrate) navigator.vibrate(12);
       await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
-      const paths = contours(shot, areas);
+      const paths = plot(shot, areas);
       if (!paths.length) show("toast", "Nothing to draw. Point at something with more contrast.", 3000);
       else if (!(await save(fileName(), buildSVG(paths)))) show("toast", "Not saved", 2200);
       else { // only a saved plot uses up a sheet
@@ -661,7 +509,7 @@
   function hint() { // once, on the first run
     if (!$("loader").hidden) return;
     try { if (localStorage.getItem(KEY + "-hint")) return; localStorage.setItem(KEY + "-hint", "1"); } catch (e) { return; }
-    show("toast", "Swipe sideways for lines, up or down for contrast. Hold for a focal point.", 7000);
+    show("toast", "Swipe sideways for more or fewer lines, up or down for contrast. Hold for a focal point.", 7000);
   }
   // In a phone browser tab, the first tap hides the browser's bars. The installed app has none.
   if (document.documentElement.requestFullscreen && matchMedia("(pointer: coarse)").matches && matchMedia("(display-mode: browser)").matches) {
