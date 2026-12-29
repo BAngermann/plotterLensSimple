@@ -101,7 +101,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.1.1"; // written into saved plots: raise it with every published change
+  const VERSION = "1.1.2"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -179,6 +179,7 @@
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h || !S.film) return;
     const { short, long, margin: [top, side, bottom] } = film(), wide = w > h, W = wide ? long : short, H = wide ? short : long;
+    if (sheet && Math.abs(sheet.dw / sheet.dh - (W - 2 * side) / (H - top - bottom)) > 1e-6) frame = heldAt = null; // cropped for another shape
     if (sheet && sheet.wide !== wide) setFocus(null); // the picture is framed differently after turning the phone
     sheet = { W, H, wide, mx: side, my: top, dw: W - 2 * side, dh: H - top - bottom };
     const btn = shutter.getBoundingClientRect(), beside = btn.left > w * 0.6; // buttons at the right edge or at the bottom
@@ -190,19 +191,34 @@
   }
 
   // ---------------- picture -> tone ----------------
-  const ex = document.createElement("canvas"), exCtx = ex.getContext("2d", { willReadFrequently: true });
-  function grab(res) {
-    const sw = video.videoWidth, sh = video.videoHeight, ar = sheet.dw / sheet.dh;
-    const w = Math.round(res * Math.max(1, ar)), h = Math.round(res * Math.max(1, 1 / ar));
+  // Reading pixels back from the graphics chip is slow on phones, and slower the more there are. So the camera
+  // picture is cropped to the sheet and kept there at full resolution, shrunk there too, and only the small version
+  // is read. The shutter reads from the same held picture: it exposes what was on screen, however slow the film.
+  const canvas = () => document.createElement("canvas").getContext("2d", { willReadFrequently: false }); // false: stay on the graphics chip
+  const held = canvas(), small = canvas();
+  let heldAt = null; // when the held picture was taken, null if there is none from the running camera
+  function hold() {
+    const sw = video.videoWidth, sh = video.videoHeight, ar = sheet.dw / sheet.dh, cv = held.canvas;
     let cw = sw, ch = sw / ar;
     if (ch > sh) { ch = sh; cw = sh * ar; }
-    if (ex.width !== w || ex.height !== h) { ex.width = w; ex.height = h; }
-    exCtx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
-    exCtx.drawImage(video, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, h);
-    const px = exCtx.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h);
+    const w = Math.round(cw), h = Math.round(ch);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    held.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
+    held.drawImage(video, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, h);
+    heldAt = new Date();
+  }
+  // The held picture with res samples across the short side. part: [x, y, width, height] as shares of the picture.
+  function read(res, [x, y, pw, ph] = [0, 0, 1, 1]) {
+    const cv = held.canvas, sw = pw * cv.width, sh = ph * cv.height, ar = sw / sh;
+    const w = Math.round(res * Math.max(1, ar)), h = Math.round(res * Math.max(1, 1 / ar));
+    if (small.canvas.width !== w || small.canvas.height !== h) { small.canvas.width = w; small.canvas.height = h; }
+    small.imageSmoothingQuality = "high"; // averages pixels when shrinking instead of skipping some
+    small.drawImage(cv, x * cv.width, y * cv.height, sw, sh, 0, 0, w, h);
+    const px = small.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h);
     for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
     return { gray, px, w, h };
   }
+  const grab = (res) => { hold(); return read(res); };
   const plot = (shot, areas) => Plot.render(film(), shot, areas, sheet, tune(), focus);
 
   // ---------------- live view ----------------
@@ -313,7 +329,7 @@
   const ready = () => !!stream && !starting && video.readyState >= 2 && video.videoWidth > 0;
   function stopCamera() {
     if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = null; video.srcObject = null;
+    stream = null; heldAt = null; video.srcObject = null;
   }
   async function startCamera() {
     wanted = true;
@@ -517,7 +533,8 @@
     if (!ready()) { startCamera(); return; }
     busy = true; shutter.setAttribute("aria-busy", "true");
     try {
-      const taken = new Date(), shot = grab(SAVE_RES), areas = grab(LIVE_RES);
+      if (!heldAt || !frame) frame = grab(LIVE_RES);
+      const taken = heldAt, areas = frame, shot = read(SAVE_RES); // the picture on screen, not a later one
       const fl = $("flash"); fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on");
       if (navigator.vibrate) navigator.vibrate(12);
       await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
@@ -553,6 +570,7 @@
     script.src = "timing.js";
     script.onload = () => startTiming({
       S, FILMS, version: VERSION, layout, film, ink, sheet: () => sheet, screen: () => screen,
+      video, hold, read, held: () => held.canvas, track: () => stream && stream.getVideoTracks()[0],
       grab: () => grab(LIVE_RES), plot: (shot) => plot(shot, shot), onPicture: (f) => { timing = f; },
       camera: async () => { // with a film loaded only while measuring
         S.film = S.film || Object.keys(FILMS)[0]; layout();
