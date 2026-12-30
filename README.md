@@ -45,14 +45,14 @@ The number on the shutter is how many sheets are left. Only a saved plot uses on
 
 ## Three panels on a page
 
-This film puts one photo on an upright A4 page three times: the whole picture on top, and two details of it below.
+This film puts one photo on an upright A4 page three times. Every panel is a window onto the whole photo, so the lower ones can also show something outside the top one. The small camera picture above the page shows the whole photo, with a frame for each panel; it is not plotted.
 
-1. Frame the picture in the top panel and press the shutter. The picture freezes; nothing is saved yet.
-2. In a lower panel, drag to move the detail and pinch to zoom, up to 5 times. Frames in the top panel show where the details are. They are not plotted.
-3. Swipe on the top panel to change density and contrast for the whole page.
+1. Frame the top panel: drag to move it, pinch to zoom, up to 5 times. Swipe over the empty panels to change density and contrast.
+2. Press the shutter. The photo freezes; nothing is saved yet.
+3. Drag and pinch any of the three panels. Density and contrast now change by swiping outside the panels.
 4. Press **Save**, or the cross to go back to the camera without using up a sheet.
 
-All panels are cut from the same moment, so moving subjects match. This film has no focal point.
+All panels are cut from the same moment, so moving subjects match. This film has no focal point. It asks the camera for its full 4:3 frame; the other films use a square.
 
 ## Use it
 
@@ -67,7 +67,7 @@ All panels are cut from the same moment, so moving subjects match. This film has
 
 The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is.
 
-The SVG also records how it was made: app version, film, density, contrast, the part of the picture in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
+The SVG also records how it was made: app version, film, density, contrast, the part of the photo in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
 
 The screen shows the whole picture, with empty bands where the phone has another shape.
 
