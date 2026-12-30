@@ -18,26 +18,28 @@ The paper works like film in an analog camera. Pick a pack, and every plot uses 
 | A4 | 3 | 10 mm all round |
 | A4, three panels | 3 | 10 mm all round, 6 mm between the panels |
 
-There are 24 films. Each style comes only on the paper it suits:
+There are 23 films. Each style comes only on the paper it suits:
 
-| Style | Paper | CMYK | Black, red, green, blue | Black and grey |
-| --- | --- | --- | --- | --- |
-| Contour | 10 cm | yes | yes | yes |
-| Contour | A4 | yes | yes | |
-| Contour | A4, three panels | yes | | |
-| Blobs | 10 cm | yes | | yes |
-| Duotone | 10 cm | yes | yes | yes |
-| Spiral | 10 cm | yes | | |
-| Technical | 10 cm | yes | | |
-| Engrave | A4 | yes | yes | yes |
-| Etch | A4 | yes | yes | yes |
-| Triangles | A4 | yes | yes | yes |
-| Ridges | A4 | yes | | |
-| Growth | A4 | yes | | |
+| Style | Paper | CMYK | Black, red, green, blue | Black and grey | Black and red |
+| --- | --- | --- | --- | --- | --- |
+| Contour | 10 cm | yes | yes | yes | |
+| Contour | A4 | yes | yes | | |
+| Contour | A4, three panels | yes | | | |
+| Blobs | 10 cm | yes | | yes | |
+| Duotone | 10 cm | | | | yes |
+| Duotone | A4 | | | | yes |
+| Spiral | 10 cm | yes | | | |
+| Technical | 10 cm | yes | | | |
+| Engrave | A4 | yes | yes | yes | |
+| Etch | A4 | yes | yes | yes | |
+| Triangles | A4 | yes | yes | yes | |
+| Ridges | A4 | yes | | | |
+| Growth | A4 | yes | | | |
 
 - **CMYK** splits the picture into cyan, magenta, yellow and black, and draws the style once per ink. Where lines cross, the inks mix, so translucent pens work best.
 - **Black, red, green, blue** splits the picture into areas of similar tone, and each area gets a pen.
 - **Black and grey** uses two pens. Most styles give each kind of line its own pen; contours are black in the dark areas and grey in the light ones.
+- **Black and red** draws the shadows in black and the lighter tones in red.
 
 Every film remembers its own density and contrast. To drop a film, delete its line in the `FILMS` list in `index.html`.
 
@@ -79,7 +81,7 @@ The aim is a camera, not an editor: point, press, plot. The changes are on the `
 
 - **Film packs.** Paper, style and inks are chosen together by loading a pack with a fixed number of sheets, instead of in a style carousel and a settings menu. The 10 cm square with instant-photo margins and the A4 page with three panels are new.
 - **CMYK films.** The style is drawn separately for cyan, magenta, yellow and black, mixed with multiply. Styles built on a regular pattern turn or shift it for each ink, so the pens don't draw the same lines.
-- **Black and grey films.**
+- **Black and grey, and black and red films.**
 
 **Changed**
 

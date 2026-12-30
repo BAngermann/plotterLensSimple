@@ -96,7 +96,7 @@ window.startTiming = (app) => {
     return { rows, notes: [`normally ${was.width}x${was.height} at ${n1(was.frameRate)} per second, at most ${cap.width ? cap.width.max + "x" + cap.height.max : "unknown"}`, "separate still photo: " + photo] };
   }
   async function measure() {
-    const rows = [], ids = Object.keys(FILMS), heavy = ["duotone-cmyk-square10", "contour-cmyk-a4", "etch-cmyk-a4", "engrave-cmyk-a4", "tris-cmyk-a4"];
+    const rows = [], ids = Object.keys(FILMS), heavy = ["duotone-br-a4", "contour-cmyk-a4", "etch-cmyk-a4", "engrave-cmyk-a4", "tris-cmyk-a4"];
     const t0 = performance.now();
     if (!(await app.camera())) throw new Error("The camera did not start. Allow camera access for this page and reload.");
     await wait(1500);

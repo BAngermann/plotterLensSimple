@@ -127,7 +127,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.4.0"; // written into saved plots: raise it with every published change
+  const VERSION = "1.5.0"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -149,13 +149,12 @@
     ["square10", "contour", "cmyk", 14],
     ["square10", "blobs", "bw", 1.5],
     ["square10", "blobs", "cmyk", 1.5],
-    ["square10", "duotone", "cmyk", 2],
-    ["square10", "duotone", "rgbk", 2],
-    ["square10", "duotone", "bw", 2],
+    ["square10", "duotone", "br", 2],
     ["square10", "spiral", "cmyk", 2],
     ["square10", "technical", "cmyk", 2],
     ["a4", "contour", "cmyk", 30],
     ["a4", "contour", "rgbk", 14],
+    ["a4", "duotone", "br", 3],
     ["a4", "engrave", "bw", 3.5],
     ["a4", "engrave", "rgbk", 3.5],
     ["a4", "engrave", "cmyk", 3.5],
@@ -169,7 +168,7 @@
     ["a4", "growth", "cmyk", 1.8],
     ["a4panels", "contour", "cmyk", 14]
   ].map(([paper, style, inks, start]) => [`${style}-${inks}-${paper}`, { ...PAPERS[paper], paper, style, inks, start }]));
-  const INK_NAMES = { cmyk: "CMYK", rgbk: "black, red, green, blue", bw: "black and grey" };
+  const INK_NAMES = { cmyk: "CMYK", rgbk: "black, red, green, blue", bw: "black and grey", br: "black and red" };
   const PAPER = "#ebe5d9", BAND = "#d5ccba";
   const LIVE_RES = 180, SAVE_RES = 320; // samples across the short side: quick for the live view, finer for the saved plot
   const PANEL_LIVE = 120, PANEL_SAVE = 240; // the same for a panel, which is smaller on paper

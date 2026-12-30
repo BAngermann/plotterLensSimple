@@ -16,10 +16,11 @@ const Plot = (() => {
   const INKS = {
     cmyk: [["yellow", "#ffe600"], ["magenta", "#e6007e"], ["cyan", "#00a4e4"], ["black", "#1a1a1a"]],
     rgbk: [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]],
-    bw: [["grey", "#8f8f8f"], ["black", "#000000"]]
+    bw: [["grey", "#8f8f8f"], ["black", "#000000"]],
+    br: [["red", "#e00000"], ["black", "#000000"]]
   };
-  // draw: the generator, which numbers its own layers. bw: the pen for each layer (without it, dark areas are black
-  // and light ones grey). In CMYK a style is drawn once per ink. turn (degrees) and down (share of the spacing) keep
+  // draw: the generator, which numbers its own layers. bw: with two pens, the pen for each layer (without it, dark areas are
+  // black and light ones grey or red). In CMYK a style is drawn once per ink. turn (degrees) and down (share of the spacing) keep
   // the inks from landing on top of each other; trim leaves out lines where an ink has nothing to print.
   const SCREEN = [0, 75, 15, 45];
   const STYLES = {
@@ -53,9 +54,10 @@ const Plot = (() => {
       if (focus) hill(F, shot.w, shot.h, 1);
       lines = isoMulti(F, shot.w, shot.h, steps(amount)).flat().map((pts) => ({ pts }));
     } else lines = run(style, tone, shot.w, shot.h, sheet, amount, focus && { x: sheet.mx + focus.x * sheet.dw, y: sheet.my + focus.y * sheet.dh }, 0);
-    if (film.inks === "bw" && style.bw) return lines.map((p) => ({ pen: style.bw[p.layer], pts: p.pts }));
+    const two = INKS[film.inks].length === 2;
+    if (two && style.bw) return lines.map((p) => ({ pen: style.bw[p.layer], pts: p.pts }));
     const map = darkness(areas.gray, contrast);
-    return colour(lines.map((p) => p.pts), film.inks === "bw" ? shadeMap(map, areas.w, areas.h) : penMap(map, areas.w, areas.h));
+    return colour(lines.map((p) => p.pts), two ? shadeMap(map, areas.w, areas.h) : penMap(map, areas.w, areas.h));
   }
 
   // ---------------- picture -> tone ----------------
