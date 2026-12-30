@@ -102,8 +102,10 @@ python3 -m http.server 8000
 
 ## Credits
 
-Based on [plotterLens](https://github.com/warderoid-ctrl/plotterLens) by warderoid-ctrl, which was inspired by [mitxela/plotterfun](https://github.com/mitxela/plotterfun) and built for [terraPen](https://terrapen.xyz).
+Based on [plotterLens](https://github.com/warderoid-ctrl/plotterLens) by Edward Ward (warderoid-ctrl), which was inspired by [mitxela/plotterfun](https://github.com/mitxela/plotterfun) and built for [terraPen](https://terrapen.xyz). Its Contour and Growth styles were ported from [hauntedPoints](https://github.com/warderoid-ctrl/hauntedPoints), by the same author.
+
+The app shows these credits too: press the **i** button on the page where you load a film.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, copyright (c) 2026 Edward Ward. See [LICENSE](LICENSE).

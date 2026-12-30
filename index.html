@@ -62,7 +62,17 @@
   .pack span i { width: 10px; height: 10px; border-radius: 50%; }
   #loader label { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 48px; padding: 4px 24px calc(env(safe-area-inset-bottom) + 4px); border-top: 1px solid #17321b40; cursor: pointer; }
   #loader input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
-  #loader.loading label, #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
+  #about { position: absolute; top: calc(env(safe-area-inset-top) + 15px); right: calc(env(safe-area-inset-right) + 12px); width: 48px; height: 48px; border-radius: 50%; background: none; color: inherit; display: grid; place-items: center; }
+  #about svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  #credits { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 24px; border: 0; border-radius: 20px; background: #fffdf8; color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+  #credits::backdrop { background: #17321b99; }
+  #credits h2 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.25; outline: none; }
+  #credits h3 { margin: 20px 0 0; font-size: 15px; font-weight: 650; }
+  #credits p { margin: 6px 0 0; }
+  #credits a { color: inherit; font-weight: 650; text-underline-offset: 3px; }
+  #credits a:focus-visible { outline: 3px solid #e83b68; outline-offset: 2px; }
+  #credits button { display: block; width: 100%; min-height: 48px; margin-top: 24px; border-radius: 24px; background: var(--ink); color: #fff; font-weight: 600; }
+  #loader.loading #about, #loader.loading label, #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
 
   /* Phone held sideways: controls move to the right edge, under the thumb. */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -72,6 +82,7 @@
     #unfocus { grid-column: 1; grid-row: 3; }
     #toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }
     #loader header { padding-top: calc(env(safe-area-inset-top) + 12px); }
+    #about { top: calc(env(safe-area-inset-top) + 3px); }
     #slot { margin-top: 10px; }
   }
   @media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } }
@@ -90,10 +101,21 @@
   <button id="flip" class="side" aria-label="Switch camera" hidden><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/></svg></button>
 </div>
 <div id="loader" hidden>
-  <header><h1 id="loadTitle" tabindex="-1"></h1><p>Pick a pack to put in the camera.</p><div id="slot"></div></header>
+  <header><h1 id="loadTitle" tabindex="-1"></h1><p>Pick a pack to put in the camera.</p><div id="slot"></div><button id="about" aria-label="Credits and license" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg></button></header>
   <div id="packs"></div>
   <label><input id="meta" type="checkbox"> Write film, settings and time into the SVG</label>
 </div>
+<dialog id="credits" aria-labelledby="creditsTitle">
+  <h2 id="creditsTitle" tabindex="-1" autofocus>plotterLens, film camera version</h2>
+  <p>Version <span id="version"></span>. A <a href="https://github.com/BAngermann/plotterLensSimple" target="_blank" rel="noopener noreferrer">modified fork</a> of plotterLens.</p>
+  <h3>The originals</h3>
+  <p><a href="https://github.com/warderoid-ctrl/plotterLens" target="_blank" rel="noopener noreferrer">plotterLens</a> by Edward Ward (warderoid-ctrl) is the app this one is based on, and all its drawing styles come from there. It was built for <a href="https://terrapen.xyz" target="_blank" rel="noopener noreferrer">terraPen</a>.</p>
+  <p><a href="https://github.com/warderoid-ctrl/hauntedPoints" target="_blank" rel="noopener noreferrer">hauntedPoints</a>, also by warderoid-ctrl, is where the Contour and Growth styles first appeared.</p>
+  <p><a href="https://github.com/mitxela/plotterfun" target="_blank" rel="noopener noreferrer">plotterfun</a> by Tim Alex Jacobs (mitxela) inspired plotterLens.</p>
+  <h3>License</h3>
+  <p><a href="https://github.com/BAngermann/plotterLensSimple/blob/simple-contour-ui/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>, copyright © 2026 Edward Ward. You may use, change and share the app as long as the copyright and license notice stay with it. It comes without any warranty.</p>
+  <button id="closeCredits">Close</button>
+</dialog>
 <script src="styles.js"></script>
 <script>
 (() => {
@@ -101,7 +123,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.1.3"; // written into saved plots: raise it with every published change
+  const VERSION = "1.2.0"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -422,6 +444,13 @@
   }
   $("meta").checked = S.meta;
   $("meta").addEventListener("change", (e) => { S.meta = e.target.checked; store(); });
+  $("version").textContent = VERSION;
+  $("about").addEventListener("click", () => { if (!$("loader").classList.contains("loading")) { $("credits").showModal(); $("credits").scrollTop = 0; } });
+  $("closeCredits").addEventListener("click", () => $("credits").close());
+  $("credits").addEventListener("click", (e) => { // a tap beside the panel closes it too
+    const r = $("credits").getBoundingClientRect();
+    if (e.target === $("credits") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("credits").close();
+  });
   const title = (f) => `${Plot.STYLES[f.style].name}, ${INK_NAMES[f.inks]}`;
   for (const paper in PAPERS) {
     const h = document.createElement("h2"), shelf = document.createElement("div"), { name, sheets, short, long } = PAPERS[paper];
