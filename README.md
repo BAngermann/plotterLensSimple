@@ -16,13 +16,15 @@ The paper works like film in an analog camera. Pick a pack, and every plot uses 
 | --- | --- | --- |
 | 10 cm square | 10 | Like an instant photo: 6 mm at the top and sides, 20 mm at the bottom |
 | A4 | 3 | 10 mm all round |
+| A4, three panels | 3 | 10 mm all round, 6 mm between the panels |
 
-There are 23 films. Each style comes only on the paper it suits:
+There are 24 films. Each style comes only on the paper it suits:
 
 | Style | Paper | CMYK | Black, red, green, blue | Black and grey |
 | --- | --- | --- | --- | --- |
 | Contour | 10 cm | yes | yes | yes |
 | Contour | A4 | yes | yes | |
+| Contour | A4, three panels | yes | | |
 | Blobs | 10 cm | yes | | yes |
 | Duotone | 10 cm | yes | yes | yes |
 | Spiral | 10 cm | yes | | |
@@ -41,6 +43,17 @@ Every film remembers its own density and contrast. To drop a film, delete its li
 
 The number on the shutter is how many sheets are left. Only a saved plot uses one up, and a half-used pack stays loaded when you close the app.
 
+## Three panels on a page
+
+This film puts one photo on an upright A4 page three times: the whole picture on top, and two details of it below.
+
+1. Frame the picture in the top panel and press the shutter. The picture freezes; nothing is saved yet.
+2. In a lower panel, drag to move the detail and pinch to zoom, up to 5 times. Frames in the top panel show where the details are. They are not plotted.
+3. Swipe on the top panel to change density and contrast for the whole page.
+4. Press **Save**, or the cross to go back to the camera without using up a sheet.
+
+All panels are cut from the same moment, so moving subjects match. This film has no focal point.
+
 ## Use it
 
 | Action | Does |
@@ -54,7 +67,7 @@ The number on the shutter is how many sheets are left. Only a saved plot uses on
 
 The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is.
 
-The SVG also records how it was made: app version, film, density, contrast, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
+The SVG also records how it was made: app version, film, density, contrast, the part of the picture in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
 
 The screen shows the whole picture, with empty bands where the phone has another shape.
 
@@ -64,7 +77,7 @@ The aim is a camera, not an editor: point, press, plot. The changes are on the `
 
 **Added**
 
-- **Film packs.** Paper, style and inks are chosen together by loading a pack with a fixed number of sheets, instead of in a style carousel and a settings menu. The 10 cm square with instant-photo margins is new.
+- **Film packs.** Paper, style and inks are chosen together by loading a pack with a fixed number of sheets, instead of in a style carousel and a settings menu. The 10 cm square with instant-photo margins and the A4 page with three panels are new.
 - **CMYK films.** The style is drawn separately for cyan, magenta, yellow and black, mixed with multiply. Styles built on a regular pattern turn or shift it for each ink, so the pens don't draw the same lines.
 - **Black and grey films.**
 
