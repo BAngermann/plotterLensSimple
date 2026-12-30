@@ -101,7 +101,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.1.2"; // written into saved plots: raise it with every published change
+  const VERSION = "1.1.3"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -339,7 +339,7 @@
     let error = null;
     try {
       if (!navigator.mediaDevices) throw new Error("no camera API");
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
       if (interrupted) s.getTracks().forEach((t) => t.stop());
       else { stream = s; video.srcObject = s; await video.play(); }
     } catch (e) { error = e; }

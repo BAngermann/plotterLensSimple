@@ -90,7 +90,7 @@ window.startTiming = (app) => {
         photo = `${a.map(n1).join(" and ")} ms, ${size}`;
       } catch (e) { photo = "failed: " + e.message; }
     }
-    try { await track.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 1280 } }); } catch (e) {}
+    try { await track.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1920 } }); } catch (e) {}
     await wait(700);
     const cap = track.getCapabilities ? track.getCapabilities() : {};
     return { rows, notes: [`normally ${was.width}x${was.height} at ${n1(was.frameRate)} per second, at most ${cap.width ? cap.width.max + "x" + cap.height.max : "unknown"}`, "separate still photo: " + photo] };
