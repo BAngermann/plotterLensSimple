@@ -100,6 +100,10 @@ No build step. Browsers only allow the camera over HTTPS or on `localhost`:
 python3 -m http.server 8000
 ```
 
+## Try every film
+
+Add `?test` to the address ([live page](https://bangermann.github.io/plotterLensSimple/?test)) and every pack holds a single sheet, so the camera asks for the next film after each saved plot. The film and settings of this test mode are kept apart from your normal ones.
+
 ## Credits
 
 Based on [plotterLens](https://github.com/warderoid-ctrl/plotterLens) by Edward Ward (warderoid-ctrl), which was inspired by [mitxela/plotterfun](https://github.com/mitxela/plotterfun) and built for [terraPen](https://terrapen.xyz). Its Contour and Growth styles were ported from [hauntedPoints](https://github.com/warderoid-ctrl/hauntedPoints), by the same author.

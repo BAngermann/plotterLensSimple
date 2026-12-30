@@ -101,7 +101,7 @@
   <button id="flip" class="side" aria-label="Switch camera" hidden><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/></svg></button>
 </div>
 <div id="loader" hidden>
-  <header><h1 id="loadTitle" tabindex="-1"></h1><p>Pick a pack to put in the camera.</p><div id="slot"></div><button id="about" aria-label="Credits and license" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg></button></header>
+  <header><h1 id="loadTitle" tabindex="-1"></h1><p id="loadText">Pick a pack to put in the camera.</p><div id="slot"></div><button id="about" aria-label="Credits and license" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg></button></header>
   <div id="packs"></div>
   <label><input id="meta" type="checkbox"> Write film, settings and time into the SVG</label>
 </div>
@@ -123,7 +123,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.2.0"; // written into saved plots: raise it with every published change
+  const VERSION = "1.2.1"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -131,6 +131,10 @@
     square10: { name: "10 cm square", file: "10cm", short: 100, long: 100, margin: [6, 6, 20], sheets: 10, spacing: [0.8, 6] },
     a4: { name: "A4", file: "a4", short: 210, long: 297, margin: [10, 10, 10], sheets: 3, spacing: [1.5, 10] }
   };
+  // Open the page with ?test to try film after film: every pack has one sheet, and the film and settings are kept
+  // apart from the normal ones.
+  const TEST = new URLSearchParams(location.search).has("test");
+  if (TEST) for (const paper in PAPERS) PAPERS[paper].sheets = 1;
   // Every film is one line: a style on the one paper it suits, with its inks, and how it starts out: contour lines
   // per ink, or for all other styles the line spacing in mm. Delete a line to drop a film.
   const FILMS = Object.fromEntries([
@@ -162,7 +166,7 @@
   const PAPER = "#ebe5d9", BAND = "#d5ccba";
   const LIVE_RES = 180, SAVE_RES = 320; // samples across the short side: quick for the live view, finer for the saved plot
   const CONTRAST = [0.4, 3];
-  const KEY = "plotterlens-simple";
+  const KEY = TEST ? "plotterlens-simple-test" : "plotterlens-simple";
   const isContour = (film) => film.style === "contour";
   const limits = (film) => (!isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
   // film: the pack in the camera, left: its unexposed sheets. Every film keeps its own settings.
@@ -445,6 +449,7 @@
   $("meta").checked = S.meta;
   $("meta").addEventListener("change", (e) => { S.meta = e.target.checked; store(); });
   $("version").textContent = VERSION;
+  if (TEST) $("loadText").textContent = "Test mode: every pack has one sheet.";
   $("about").addEventListener("click", () => { if (!$("loader").classList.contains("loading")) { $("credits").showModal(); $("credits").scrollTop = 0; } });
   $("closeCredits").addEventListener("click", () => $("credits").close());
   $("credits").addEventListener("click", (e) => { // a tap beside the panel closes it too
