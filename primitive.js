@@ -257,17 +257,15 @@ const Primitive = (() => {
   }
 
   // ---------------- lines of a fill ----------------
-  // look: { spacing: mm between lines at the darkest step, outlines, follow: lines run along each shape }
+  // look: { spacing: mm between lines at the darkest step, outlines }
   function hatches(shape, inks, look) { // [{ pen, angle, gap }]
     const { steps, pens } = INKS[inks], { levels } = palette(inks).fills[shape.fill];
-    let turn = 0;
-    if (look.follow) { // the longest side of a triangle, the long axis of the others
-      const v = shape.v;
-      if (shape.t === "tri") { let far = 0; for (let i = 0; i < 6; i += 2) { const x = v[(i + 2) % 6] - v[i], y = v[(i + 3) % 6] - v[i + 1], d = Math.hypot(x, y); if (d > far) { far = d; turn = Math.atan2(y, x); } } }
-      else turn = v[4] + (v[3] > v[2] ? Math.PI / 2 : 0);
-    }
-    const first = pens[pens.length - 1][2];
-    return levels.flatMap((l, pen) => (l ? [{ pen, angle: (pens[pen][2] - (look.follow ? first : 0)) * Math.PI / 180 + turn, gap: look.spacing * steps / l }] : []));
+    // The darkest pen's lines run along the shape: the longest side of a triangle, the long axis of the others, the
+    // baseline of a letter. The other pens cross them at a fixed angle.
+    const v = shape.v, first = pens[pens.length - 1][2]; let turn = 0;
+    if (shape.t === "tri") { let far = 0; for (let i = 0; i < 6; i += 2) { const x = v[(i + 2) % 6] - v[i], y = v[(i + 3) % 6] - v[i + 1], d = Math.hypot(x, y); if (d > far) { far = d; turn = Math.atan2(y, x); } } }
+    else turn = v[4] + (v[3] > v[2] ? Math.PI / 2 : 0);
+    return levels.flatMap((l, pen) => (l ? [{ pen, angle: (pens[pen][2] - first) * Math.PI / 180 + turn, gap: look.spacing * steps / l }] : []));
   }
   const darkest = (inks) => INKS[inks].pens.length - 1;
 

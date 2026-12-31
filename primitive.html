@@ -59,7 +59,6 @@
   </div>
   <div class="row" style="grid-template-columns:1fr 1fr;margin:0">
     <label class="check"><input id="outlines" type="checkbox"> Outlines</label>
-    <label class="check"><input id="follow" type="checkbox" checked> Lines follow shapes</label>
   </div>
   <p>Method from <a href="https://github.com/fogleman/primitive" target="_blank" rel="noopener noreferrer">primitive</a> by Michael Fogleman, MIT License. Letters: Noto Serif, <a href="fonts/NotoSerif-OFL.txt" target="_blank">SIL Open Font License</a>. Pictures stay on this device.</p>
 </div>
@@ -80,7 +79,7 @@
   const view = $("view"), ctx = view.getContext("2d"), small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const video = document.createElement("video"); video.muted = true; video.playsInline = true;
   let stream = null, wanted = false, still = null, model = null, fresh = true, dirty = true, saved = "", last = 0, wait = 0;
-  const sheet = () => PAPERS[$("paper").value], look = () => ({ spacing: +$("spacing").value, outlines: $("outlines").checked, follow: $("follow").checked });
+  const sheet = () => PAPERS[$("paper").value], look = () => ({ spacing: +$("spacing").value, outlines: $("outlines").checked });
   const live = () => stream && video.readyState >= 2 && video.videoWidth > 0;
 
   function start() { // a new search from blank paper
@@ -188,7 +187,7 @@
   $("kind").addEventListener("input", () => { if ($("kind").value === "glyph") $("outlines").checked = true; }); // letters are hard to make out without
   for (const id of ["kind", "inks", "paper", "contrast", "text", "weight"]) $(id).addEventListener("input", () => { labels(); if (id !== "contrast" || still) start(); });
   $("count").addEventListener("input", () => { labels(); if (still && model.shapes.length > +$("count").value) start(); });
-  for (const id of ["spacing", "outlines", "follow"]) $(id).addEventListener("input", () => { labels(); dirty = true; }); // the shapes stay
+  for (const id of ["spacing", "outlines"]) $(id).addEventListener("input", () => { labels(); dirty = true; }); // the shapes stay
   new ResizeObserver(() => { dirty = true; }).observe($("stage"));
   labels(); start(); requestAnimationFrame(tick);
   // The app's service worker keeps the last opened page as its offline copy, so this page would replace the app there.
