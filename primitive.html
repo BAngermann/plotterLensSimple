@@ -20,9 +20,10 @@
   #panel { background: #fffdf8; padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px); }
   #stats { margin: 0 0 10px; min-height: 2.7em; font-size: 13px; font-variant-numeric: tabular-nums; }
   .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+  [hidden] { display: none !important; }
   label { display: block; font-size: 13px; }
-  select, input[type=range] { display: block; width: 100%; height: 44px; margin: 0; font: inherit; font-size: 15px; color: inherit; accent-color: var(--ink); }
-  select { padding: 0 8px; border: 1px solid #17321b66; border-radius: 10px; background: #fff; }
+  select, input[type=range], input[type=text] { display: block; width: 100%; height: 44px; margin: 0; font: inherit; font-size: 15px; color: inherit; accent-color: var(--ink); }
+  select, input[type=text] { padding: 0 8px; border: 1px solid #17321b66; border-radius: 10px; background: #fff; }
   .check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; }
   .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
   button { min-height: 48px; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 24px; background: none; color: var(--ink); font: inherit; font-weight: 600; touch-action: manipulation; }
@@ -43,9 +44,14 @@
     <input id="file" type="file" accept="image/*" hidden>
   </div>
   <div class="row">
-    <label>Shapes<select id="kind"><option value="tri">Triangles</option><option value="rect">Rectangles</option><option value="oval">Ovals</option><option value="mix">Mixed</option><option value="glyph">Block letters</option></select></label>
+    <label>Shapes<select id="kind"><option value="tri">Triangles</option><option value="rect">Rectangles</option><option value="oval">Ovals</option><option value="mix">Mixed</option><option value="glyph">Letters</option></select></label>
     <label>Pens<select id="inks"><option value="br">Black, red</option><option value="k">Black</option><option value="cmyk">CMYK</option></select></label>
     <label>Paper<select id="paper"><option value="a4">A4</option><option value="square">10 cm</option></select></label>
+  </div>
+  <div class="row" id="type" style="grid-template-columns:1fr 88px 104px;align-items:end" hidden>
+    <label>Letters or word<input id="text" type="text" placeholder="A to Z" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Weight<select id="weight"><option value="900">Black</option><option value="400">Regular</option></select></label>
+    <label class="check"><input id="whole" type="checkbox"> Keep words whole</label>
   </div>
   <div class="row">
     <label>Shapes: <span id="countText"></span><input id="count" type="range" min="10" max="400" step="10" value="250"></label>
@@ -56,21 +62,21 @@
     <label class="check"><input id="outlines" type="checkbox"> Outlines</label>
     <label class="check"><input id="follow" type="checkbox" checked> Lines follow shapes</label>
   </div>
-  <p>Method from <a href="https://github.com/fogleman/primitive" target="_blank" rel="noopener noreferrer">primitive</a> by Michael Fogleman, MIT License. Pictures stay on this device.</p>
+  <p>Method from <a href="https://github.com/fogleman/primitive" target="_blank" rel="noopener noreferrer">primitive</a> by Michael Fogleman, MIT License. Letters: Noto Serif, <a href="fonts/NotoSerif-OFL.txt" target="_blank">SIL Open Font License</a>. Pictures stay on this device.</p>
 </div>
+<script src="noto-serif.js"></script>
 <script src="primitive.js"></script>
 <script>
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id), now = () => performance.now();
   const PAPERS = { square: { W: 100, H: 100, mx: 6, my: 6, dw: 88, dh: 74 }, a4: { W: 210, H: 297, mx: 10, my: 10, dw: 190, dh: 277 } };
-  // A, E, L and O, drawn by hand to try the idea of letters. A real typeface would be turned into the same form.
-  const LETTERS = [
-    [[-.15, -.5, .15, -.5, .45, .5, .22, .5, .15, .25, -.15, .25, -.22, .5, -.45, .5], [0, -.3, -.1, .08, .1, .08]],
-    [[-.35, -.5, .35, -.5, .35, -.3, -.12, -.3, -.12, -.1, .25, -.1, .25, .1, -.12, .1, -.12, .3, .35, .3, .35, .5, -.35, .5]],
-    [[-.3, -.5, -.07, -.5, -.07, .3, .3, .3, .3, .5, -.3, .5]],
-    [[-.4, -.5, .4, -.5, .4, .5, -.4, .5], [-.2, -.3, -.2, .3, .2, .3, .2, -.3]]
-  ];
+  // What to draw with: the text's own letters, or its words as they are. Without a text, all capitals.
+  function letters() {
+    const known = NotoSerif.weights[900], text = [...$("text").value.normalize("NFC")].filter((c) => known[c]).join("").trim() || "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const parts = $("whole").checked && $("text").value.trim() ? text.split(/ +/) : [...text.replace(/ /g, "")];
+    return Primitive.glyphs(NotoSerif, $("weight").value, parts);
+  }
   const RES = 128; // pixels across the short side of the picture that is compared
   const BUDGET = 45; // ms of searching per picture on screen
   const view = $("view"), ctx = view.getContext("2d"), small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -83,7 +89,7 @@
     const { dw, dh } = sheet(), s = RES / Math.min(dw, dh);
     model = new Primitive.Model(Math.round(dw * s), Math.round(dh * s));
     model.options($("kind").value, $("inks").value);
-    model.glyphs = LETTERS;
+    if ($("kind").value === "glyph") model.glyphs = letters();
     fresh = dirty = true; saved = "";
   }
   function aim(source, w, h) { // the middle of the picture, in the shape of the paper
@@ -180,8 +186,9 @@
   addEventListener("pagehide", stop);
 
   // ---------------- controls ----------------
-  const labels = () => { $("countText").textContent = $("count").value; $("spacingText").textContent = $("spacing").value + " mm"; $("contrastText").textContent = $("contrast").value + "×"; };
-  for (const id of ["kind", "inks", "paper", "contrast"]) $(id).addEventListener("input", () => { labels(); if (id !== "contrast" || still) start(); });
+  const labels = () => { $("type").hidden = $("kind").value !== "glyph"; $("countText").textContent = $("count").value; $("spacingText").textContent = $("spacing").value + " mm"; $("contrastText").textContent = $("contrast").value + "×"; };
+  $("kind").addEventListener("input", () => { if ($("kind").value === "glyph") $("outlines").checked = true; }); // letters are hard to make out without
+  for (const id of ["kind", "inks", "paper", "contrast", "text", "weight", "whole"]) $(id).addEventListener("input", () => { labels(); if (id !== "contrast" || still) start(); });
   $("count").addEventListener("input", () => { labels(); if (still && model.shapes.length > +$("count").value) start(); });
   for (const id of ["spacing", "outlines", "follow"]) $(id).addEventListener("input", () => { labels(); dirty = true; }); // the shapes stay
   new ResizeObserver(() => { dirty = true; }).observe($("stage"));
