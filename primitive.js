@@ -44,7 +44,7 @@ const Primitive = (() => {
 
   // ---------------- shapes ----------------
   // { t, v }: tri [x, y, x, y, x, y], rect and oval [x, y, half width, half height, angle], glyph [x, y, size, size, angle]
-  // with g: { rough, fine, wide }, two versions of the closed outlines as [x, y, x, y, ...] around (0, 0), capitals 1 high, holes running the other way round (as in
+  // with g: { rough, fine }, two versions of the closed outlines as [x, y, x, y, ...] around (0, 0), capitals 1 high, holes running the other way round (as in
   // fonts, with curves already turned into short lines).
   const KINDS = { tri: ["tri"], rect: ["rect"], oval: ["oval"], mix: ["tri", "rect", "oval"], glyph: ["glyph"] };
   function outline({ t, v, g }, sides = 20) { // a list of closed outlines, each with its corners in order
@@ -55,12 +55,12 @@ const Primitive = (() => {
   }
   const BOX = [-1, -1, 1, -1, 1, 1, -1, 1], circles = {};
   const circle = (n) => circles[n] || (circles[n] = Array.from({ length: 2 * n }, (_, i) => (i & 1 ? Math.sin : Math.cos)(2 * Math.PI * (i >> 1) / n)));
-  // Letters from an outline font like noto-serif.js: one glyph for each text given, which can be a letter or a word.
-  function glyphs(font, weight, texts) {
+  // Letters from an outline font like noto-serif.js: one glyph for each character given.
+  function glyphs(font, weight, chars) {
     const all = font.weights[weight], k = 1 / font.capHeight;
-    const flat = (points, dx, off) => { // curves into lines that stay within off of them
+    const flat = (points, off) => { // curves into lines that stay within off of them
       const p = [], out = [], n = points.length / 3, at = (i) => p[(i + p.length) % p.length];
-      for (let i = 0; i < n; i++) p.push([(points[3 * i] + dx) * k, -points[3 * i + 1] * k, points[3 * i + 2]]);
+      for (let i = 0; i < n; i++) p.push([points[3 * i] * k, -points[3 * i + 1] * k, points[3 * i + 2]]);
       const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       for (let i = 0; i < n; i++) {
         const b = p[i]; if (b[2]) { out.push(b[0], b[1]); continue; }
@@ -73,12 +73,12 @@ const Primitive = (() => {
       }
       return out;
     };
-    return texts.map((text) => {
-      const make = (off) => { let x = 0; const out = []; for (const ch of text) { const [width, ...lines] = all[ch]; for (const l of lines) out.push(flat(l, x, off)); x += width; } return out; };
+    return chars.map((ch) => {
+      const make = (off) => all[ch].slice(1).map((l) => flat(l, off)); // the first entry is the width
       const rough = make(0.02), fine = make(0.0015), box = [Infinity, Infinity, -Infinity, -Infinity];
       for (const p of fine) p.forEach((v, i) => { const j = i & 1; box[j] = Math.min(box[j], v); box[j + 2] = Math.max(box[j + 2], v); });
       for (const p of [...rough, ...fine]) p.forEach((v, i) => { p[i] = v - (box[i & 1] + box[(i & 1) + 2]) / 2; }); // turn around the middle
-      return { rough, fine, wide: Math.max(1, (box[2] - box[0]) / (box[3] - box[1])), text };
+      return { rough, fine };
     });
   }
   function valid({ t, v }) {
@@ -197,7 +197,7 @@ const Primitive = (() => {
     random() {
       const s = this.size, k = s * 0.05 * Math.pow(12, rnd()), x = rnd() * this.w, y = rnd() * this.h, t = this.kinds[rnd() * this.kinds.length | 0];
       for (;;) {
-        if (t === "glyph") { const g = this.glyphs[rnd() * this.glyphs.length | 0], size = 2 * k / Math.sqrt(g.wide); return { t, v: [x, y, size, size, normal() * 0.4], g }; }
+        if (t === "glyph") return { t, v: [x, y, 2 * k, 2 * k, normal() * 0.4], g: this.glyphs[rnd() * this.glyphs.length | 0] };
         const v = t === "tri" ? [x + normal() * k, y + normal() * k, x + normal() * k, y + normal() * k, x + normal() * k, y + normal() * k]
           : [x, y, k * (0.3 + rnd()), k * (0.3 + rnd()), rnd() * Math.PI];
         if (valid({ t, v })) return { t, v };
