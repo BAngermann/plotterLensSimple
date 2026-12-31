@@ -18,7 +18,7 @@ The paper works like film in an analog camera. Pick a pack, and every plot uses 
 | A4 | 3 | 10 mm all round |
 | A4, three panels | 3 | 10 mm all round, 6 mm between the panels |
 
-There are 23 films. Each style comes only on the paper it suits:
+There are 31 films. Each style comes only on the paper it suits:
 
 | Style | Paper | CMYK | Black, red, green, blue | Black and grey | Black and red |
 | --- | --- | --- | --- | --- | --- |
@@ -35,6 +35,8 @@ There are 23 films. Each style comes only on the paper it suits:
 | Triangles | A4 | yes | yes | yes | |
 | Ridges | A4 | yes | | | |
 | Growth | A4 | yes | | | |
+| Letters | 10 cm and A4 | yes | | | yes |
+| Shapes | 10 cm and A4 | yes | | | yes |
 
 - **CMYK** splits the picture into cyan, magenta, yellow and black, and draws the style once per ink. Where lines cross, the inks mix, so translucent pens work best.
 - **Black, red, green, blue** splits the picture into areas of similar tone, and each area gets a pen.
@@ -44,6 +46,15 @@ There are 23 films. Each style comes only on the paper it suits:
 Every film remembers its own density and contrast. To drop a film, delete its line in the `FILMS` list in `index.html`.
 
 The number on the shutter is how many sheets are left. Only a saved plot uses one up, and a half-used pack stays loaded when you close the app.
+
+## Letters and shapes
+
+These films rebuild the picture from solid, outlined shapes laid on top of each other, each filled with lines in up to four inks.
+
+- **Letters** asks which letters to use when you load the film. Each one is picked at random from your text; leave it empty for A to Z. The typeface is Noto Serif Black.
+- **Shapes** draws each photo with triangles, rectangles, ovals or a mix of them, and picks again at random after every exposure.
+
+Swipe sideways for more or fewer shapes (20 to 400), up or down for contrast. The closest lines are always 0.6 mm apart, and there is no focal point. The shutter freezes the picture, searches for better shapes than the live view has time for, and saves. The saved drawing therefore differs in detail from the live one.
 
 ## Three panels on a page
 
@@ -61,7 +72,7 @@ All panels are cut from the same moment, so moving subjects match. This film has
 | Action | Does |
 | --- | --- |
 | Shutter | Saves the current view as an SVG and uses up one sheet |
-| Swipe right / left | More / fewer lines (contour), or closer / wider spacing (all other styles) |
+| Swipe right / left | More / fewer lines (contour), letters or shapes, or closer / wider spacing (all other styles) |
 | Swipe up / down | More / less contrast |
 | Hold, then drag | Places a focal point that the lines gather around |
 | Crossed circle | Removes the focal point |
@@ -69,7 +80,7 @@ All panels are cut from the same moment, so moving subjects match. This film has
 
 The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is.
 
-The SVG also records how it was made: app version, film, density, contrast, the part of the photo in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
+The SVG also records how it was made: app version, film, density, contrast, the letters or kind of shape, the part of the photo in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
 
 The screen shows the whole picture, with empty bands where the phone has another shape.
 
@@ -82,6 +93,7 @@ The aim is a camera, not an editor: point, press, plot. The changes are on the `
 - **Film packs.** Paper, style and inks are chosen together by loading a pack with a fixed number of sheets, instead of in a style carousel and a settings menu. The 10 cm square with instant-photo margins and the A4 page with three panels are new.
 - **CMYK films.** The style is drawn separately for cyan, magenta, yellow and black, mixed with multiply. Styles built on a regular pattern turn or shift it for each ink, so the pens don't draw the same lines.
 - **Black and grey, and black and red films.**
+- **Letters and Shapes films**, with a method from [primitive](https://github.com/fogleman/primitive).
 
 **Changed**
 
@@ -122,6 +134,8 @@ Add `?test` to the address ([live page](https://bangermann.github.io/plotterLens
 ## Credits
 
 Based on [plotterLens](https://github.com/warderoid-ctrl/plotterLens) by Edward Ward (warderoid-ctrl), which was inspired by [mitxela/plotterfun](https://github.com/mitxela/plotterfun) and built for [terraPen](https://terrapen.xyz). Its Contour and Growth styles were ported from [hauntedPoints](https://github.com/warderoid-ctrl/hauntedPoints), by the same author.
+
+The Letters and Shapes films use the method of [primitive](https://github.com/fogleman/primitive) by Michael Fogleman ([MIT License](licenses/primitive-MIT.txt)). The letters are from [Noto Serif](https://github.com/notofonts/latin-greek-cyrillic) by the Noto Project Authors ([SIL Open Font License](fonts/NotoSerif-OFL.txt)).
 
 The app shows these credits too: press the **i** button on the page where you load a film.
 

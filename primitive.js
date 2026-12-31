@@ -1,7 +1,7 @@
-// TEST: pictures from geometric shapes, for a pen plotter. Used only by primitive.html, not by the app.
+// Pictures from solid shapes or letters, for a pen plotter: the Letters and Shapes films, and the test page primitive.html.
 //
 // The method is that of primitive by Michael Fogleman (https://github.com/fogleman/primitive, MIT License, copyright
-// (C) 2016 Michael Fogleman): try random shapes, improve the best one step by step, keep it, and go on with the next.
+// (C) 2016 Michael Fogleman, see licenses/primitive-MIT.txt): try random shapes, improve the best one step by step, keep it, and go on with the next.
 //
 // What is different for pens:
 // - Shapes are solid and hide what is below them. Each is filled with evenly spaced lines of one or more pens, so its
@@ -312,22 +312,22 @@ const Primitive = (() => {
   }
 
   // The same picture for the moving preview, much faster with many letters: first which shape is on top at each pixel,
-  // then every pixel gets its color once. W, H: size in pixels. Returns ImageData; it is used again the next time.
+  // then every pixel gets its color once. W, H: size in pixels. paper: its color, as #rrggbb. Returns a canvas; it is used again the next time.
   let quick = null;
   const STEPS = 16, PHASES = 64, mixes = {};
-  function mixed(inks) { // the color of every combination of how much each pen covers a pixel, in steps of 1 / (STEPS - 1)
-    if (mixes[inks]) return mixes[inks];
-    const { pens } = INKS[inks], out = new Uint32Array(STEPS ** pens.length), rgb = pens.map(([, c]) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255));
+  function mixed(inks, paper) { // the color of every combination of how much each pen covers a pixel, in steps of 1 / (STEPS - 1)
+    const key = inks + paper; if (mixes[key]) return mixes[key];
+    const { pens } = INKS[inks], out = new Uint32Array(STEPS ** pens.length), parse = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), rgb = pens.map(([, c]) => parse(c).map((v) => v / 255));
     for (let i = 0; i < out.length; i++) {
-      const c = [255, 253, 248]; // paper
+      const c = parse(paper);
       rgb.forEach((ink, p) => { const cover = (Math.floor(i / STEPS ** p) % STEPS) / (STEPS - 1); for (let j = 0; j < 3; j++) c[j] *= 1 - cover * (1 - ink[j]); });
       out[i] = (255 << 24 | Math.round(c[2]) << 16 | Math.round(c[1]) << 8 | Math.round(c[0])) >>> 0;
     }
-    return (mixes[inks] = out);
+    return (mixes[key] = out);
   }
-  function bitmap(model, look, mm, W, H) {
-    if (!quick || quick.w !== W || quick.h !== H) { const image = new ImageData(W, H); quick = new Rows(W, H); quick.image = image; quick.px = new Uint32Array(image.data.buffer); quick.top = new Uint16Array(W * H); }
-    const { px, top, rows, from, to } = quick, { inks, shapes } = model, color = mixed(inks), zoom = W / model.w, k = zoom / mm; // k: pixels per mm
+  function bitmap(model, look, mm, W, H, paper) {
+    if (!quick || quick.w !== W || quick.h !== H) { const image = new ImageData(W, H); quick = new Rows(W, H); quick.image = image; quick.c = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); quick.c.canvas.width = W; quick.c.canvas.height = H; quick.px = new Uint32Array(image.data.buffer); quick.top = new Uint16Array(W * H); }
+    const { px, top, rows, from, to } = quick, { inks, shapes } = model, color = mixed(inks, paper), zoom = W / model.w, k = zoom / mm; // k: pixels per mm
     const half = Math.max(PEN, 1 / k) / 2, ink = color[(STEPS - 1) * STEPS ** darkest(inks)];
     top.fill(0);
     shapes.forEach((s, i) => {
@@ -355,9 +355,57 @@ const Primitive = (() => {
       }
       x += end - o; o = end;
     }
-    return quick.image;
+    quick.c.putImageData(quick.image, 0, 0); // not on the visible canvas: on a phone that left parts of an older picture there
+    return quick.c.canvas;
   }
   const NONE = new Uint16Array(PHASES);
+
+  // ---------------- camera pictures ----------------
+  // Camera pictures: the graphics chip shrinks them and hands them over when it is ready, which takes a while on phones.
+  // The middle of the picture is used, in the shape of w x h. Returns null without WebGL 2.
+  // Meanwhile the page goes on. ask() starts this, get() returns the pixels or null while they are not there yet.
+  function reader() {
+    const gl = document.createElement("canvas").getContext("webgl2", { alpha: false, antialias: false, depth: false }); if (!gl) return null;
+    const make = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; }, program = gl.createProgram();
+    gl.attachShader(program, make(gl.VERTEX_SHADER, "#version 300 es\nuniform vec2 part; out vec2 at; void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); at = 0.5 + (p - 0.5) * part; }"));
+    gl.attachShader(program, make(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float; uniform sampler2D picture; in vec2 at; out vec4 color; void main() { color = texture(picture, at); }"));
+    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    const part = gl.getUniformLocation(program, "part"), full = gl.createTexture(), tiny = gl.createTexture(), frame = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    let sync = null, since = 0, late = 0, bad = "", good = 0, buffer = null, w = 0, h = 0, px = null;
+    const forget = () => { if (sync) gl.deleteSync(sync); sync = null; };
+    return {
+      ok: () => !bad && !gl.isContextLost(), busy: () => !!sync, forget,
+      say: () => `${good} pictures through webgl2, ${late} without a ready signal${bad ? ", then given up: " + bad : ""}${gl.isContextLost() ? ", context lost" : ""}`,
+      fail(why) { bad = why; forget(); }, // from now on through a canvas
+      ask(source, sw, sh, mw, mh, mirrored = false) {
+        if (mw !== w || mh !== h) {
+          w = mw; h = mh; px = new Uint8Array(w * h * 4);
+          gl.bindTexture(gl.TEXTURE_2D, tiny); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tiny, 0); gl.viewport(0, 0, w, h);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, full); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); // averages when shrinking
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const s = Math.min(sw / w, sh / h); gl.uniform2f(part, (mirrored ? -1 : 1) * w * s / sw, h * s / sh); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (buffer) gl.deleteBuffer(buffer); // a new one each time: Chrome's fast way does not work with one that is used again
+        buffer = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.length, gl.STREAM_READ);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); since = performance.now();
+        if (!sync) throw new Error("no sync, error " + gl.getError());
+      },
+      get() {
+        if (!sync) return null;
+        const wait = gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0), ready = wait === gl.ALREADY_SIGNALED || wait === gl.CONDITION_SATISFIED;
+        // The signal never comes on some phones. Then the pixels are fetched anyway after a while, which waits for them if it has to.
+        if (!ready && performance.now() - since < (late ? 40 : 150)) return null;
+        if (!ready) late++;
+        forget(); px.fill(0); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
+        if (px[3] !== 255) throw new Error("no pixels, error " + gl.getError()); // a picture has no see-through pixels
+        good++; return { px, w, h };
+      }
+    };
+  }
 
   // ---------------- saving: the visible parts of every line ----------------
   // Where the line from (x, y) along (dx, dy) is inside a convex shape between a and b, as [[from, to]].
@@ -442,5 +490,5 @@ const Primitive = (() => {
     return fill.concat(out);
   }
 
-  return { PEN, INKS, KINDS, Model, glyphs, palette, outline, hatches, paint, bitmap, lines };
+  return { PEN, INKS, KINDS, Model, glyphs, palette, outline, hatches, paint, bitmap, reader, lines };
 })();

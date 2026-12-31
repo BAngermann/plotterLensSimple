@@ -1,8 +1,8 @@
 // plotterLens service worker.
 // The page and its script are fetched network-first so every push to GitHub reaches people straight away;
 // the cached copy is only used when offline. Icons are cache-first.
-const CACHE = "plotterlens-simple-v2";
-const CORE = ["./", "./index.html", "./styles.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/favicon.svg"];
+const CACHE = "plotterlens-simple-v3";
+const CORE = ["./", "./index.html", "./styles.js", "./primitive.js", "./noto-serif.js", "./licenses/primitive-MIT.txt", "./fonts/NotoSerif-OFL.txt", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/favicon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

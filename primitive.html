@@ -96,50 +96,7 @@
     small.drawImage(source, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, model.w, model.h);
     model.target(small.getImageData(0, 0, model.w, model.h).data, +$("contrast").value);
   }
-  // Camera pictures: the graphics chip shrinks them and hands them over when it is ready, which takes a while on phones.
-  // Meanwhile the page goes on. ask() starts this, get() returns the pixels or null while they are not there yet.
-  const chip = (() => {
-    const gl = document.createElement("canvas").getContext("webgl2", { alpha: false, antialias: false, depth: false }); if (!gl) return null;
-    const make = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; }, program = gl.createProgram();
-    gl.attachShader(program, make(gl.VERTEX_SHADER, "#version 300 es\nuniform vec2 part; out vec2 at; void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); at = 0.5 + (p - 0.5) * part; }"));
-    gl.attachShader(program, make(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float; uniform sampler2D picture; in vec2 at; out vec4 color; void main() { color = texture(picture, at); }"));
-    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-    gl.useProgram(program);
-    const part = gl.getUniformLocation(program, "part"), full = gl.createTexture(), tiny = gl.createTexture(), frame = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-    let sync = null, since = 0, late = 0, bad = "", good = 0, buffer = null, w = 0, h = 0, px = null;
-    const forget = () => { if (sync) gl.deleteSync(sync); sync = null; };
-    return {
-      ok: () => !bad && !gl.isContextLost(), busy: () => !!sync, forget,
-      say: () => `${good} pictures through webgl2, ${late} without a ready signal${bad ? ", then given up: " + bad : ""}${gl.isContextLost() ? ", context lost" : ""}`,
-      fail(why) { bad = why; forget(); }, // from now on through a canvas
-      ask(source, sw, sh, mw, mh) {
-        if (mw !== w || mh !== h) {
-          w = mw; h = mh; px = new Uint8Array(w * h * 4);
-          gl.bindTexture(gl.TEXTURE_2D, tiny); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tiny, 0); gl.viewport(0, 0, w, h);
-        }
-        gl.bindTexture(gl.TEXTURE_2D, full); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-        gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); // averages when shrinking
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        const s = Math.min(sw / w, sh / h); gl.uniform2f(part, w * s / sw, h * s / sh); gl.drawArrays(gl.TRIANGLES, 0, 3);
-        if (buffer) gl.deleteBuffer(buffer); // a new one each time: Chrome's fast way does not work with one that is used again
-        buffer = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.length, gl.STREAM_READ);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); since = now();
-        if (!sync) throw new Error("no sync, error " + gl.getError());
-      },
-      get() {
-        if (!sync) return null;
-        const wait = gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0), ready = wait === gl.ALREADY_SIGNALED || wait === gl.CONDITION_SATISFIED;
-        // The signal never comes on some phones. Then the pixels are fetched anyway after a while, which waits for them if it has to.
-        if (!ready && now() - since < (late ? 40 : 150)) return null;
-        if (!ready) late++;
-        forget(); px.fill(0); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
-        if (px[3] !== 255) throw new Error("no pixels, error " + gl.getError()); // a picture has no see-through pixels
-        good++; return { px, w, h };
-      }
-    };
-  })();
+  const chip = Primitive.reader();
   let plain = false; // the bitmap does not work here: always paint
   const errors = [];
   function wrong(where, e) { if (errors.length < 10) errors.push(`${where}: ${e && (e.stack || e.message) || e}`); $("copy").disabled = false; }
@@ -151,7 +108,7 @@
     ctx.fillStyle = "#fffdf8"; ctx.fillRect(0, 0, W, H); ctx.translate(mx, my);
     if (quick && !plain) try { // whole screen pixels, so that nothing gets blurred
       const { e, f } = ctx.getTransform(), W1 = Math.round(dw * k), H1 = Math.round(dh * k);
-      if (W1 > 0 && H1 > 0) ctx.putImageData(Primitive.bitmap(model, look(), dw / model.w, W1, H1), Math.round(e), Math.round(f));
+      if (W1 > 0 && H1 > 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(Primitive.bitmap(model, look(), dw / model.w, W1, H1, "#fffdf8"), Math.round(e), Math.round(f)); }
       return;
     } catch (e) { plain = true; wrong("bitmap", e); }
     Primitive.paint(ctx, model, look(), k, dw / model.w, dw, dh, "#fffdf8");

@@ -75,6 +75,16 @@
   #credits a { color: inherit; font-weight: 650; text-underline-offset: 3px; }
   #credits a:focus-visible { outline: 3px solid #e83b68; outline-offset: 2px; }
   #credits button { display: block; width: 100%; min-height: 48px; margin-top: 24px; border-radius: 24px; background: var(--ink); color: #fff; font-weight: 600; }
+  #ask { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 20px; background: #fffdf8; color: var(--ink); }
+  #ask::backdrop { background: #17321b99; }
+  #ask h2 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.25; }
+  #ask p { margin: 6px 0 0; }
+  #ask input { width: 100%; height: 52px; margin-top: 16px; padding: 0 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: #fff; color: inherit; font: inherit; font-size: 20px; -webkit-user-select: text; user-select: text; }
+  #ask input:focus-visible { outline: 3px solid #e83b68; outline-offset: 2px; }
+  #ask #lettersNote { color: #a8123c; }
+  #ask div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+  #ask button { min-height: 48px; border-radius: 24px; border: 1.5px solid var(--ink); background: none; color: inherit; font-weight: 600; }
+  #ask button[value] { background: var(--ink); color: #fff; }
   #loader.loading #about, #loader.loading label, #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
 
   /* Phone held sideways: controls move to the right edge, under the thumb. */
@@ -109,25 +119,37 @@
   <div id="packs"></div>
   <label><input id="meta" type="checkbox"> Write film, settings and time into the SVG</label>
 </div>
+<dialog id="ask" aria-labelledby="askTitle">
+  <form id="askForm" method="dialog">
+    <h2 id="askTitle">Which letters?</h2>
+    <p id="askText">The picture is drawn with letters picked at random from your text. Leave it empty for A to Z.</p>
+    <input id="letters" type="text" maxlength="40" placeholder="A to Z" aria-labelledby="askTitle" aria-describedby="askText lettersNote" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+    <p id="lettersNote" role="alert" hidden>The font has none of these characters. Try Latin letters or digits.</p>
+    <div><button id="notLetters" type="button">Cancel</button><button value="load">Load film</button></div>
+  </form>
+</dialog>
 <dialog id="credits" aria-labelledby="creditsTitle">
   <h2 id="creditsTitle" tabindex="-1" autofocus>plotterLens, film camera version</h2>
   <p>Version <span id="version"></span>. A <a href="https://github.com/BAngermann/plotterLensSimple" target="_blank" rel="noopener noreferrer">modified fork</a> of plotterLens.</p>
   <h3>The originals</h3>
-  <p><a href="https://github.com/warderoid-ctrl/plotterLens" target="_blank" rel="noopener noreferrer">plotterLens</a> by Edward Ward (warderoid-ctrl) is the app this one is based on, and all its drawing styles come from there. It was built for <a href="https://terrapen.xyz" target="_blank" rel="noopener noreferrer">terraPen</a>.</p>
+  <p><a href="https://github.com/warderoid-ctrl/plotterLens" target="_blank" rel="noopener noreferrer">plotterLens</a> by Edward Ward (warderoid-ctrl) is the app this one is based on, and all its drawing styles except Letters and Shapes come from there. It was built for <a href="https://terrapen.xyz" target="_blank" rel="noopener noreferrer">terraPen</a>.</p>
   <p><a href="https://github.com/warderoid-ctrl/hauntedPoints" target="_blank" rel="noopener noreferrer">hauntedPoints</a>, also by warderoid-ctrl, is where the Contour and Growth styles first appeared.</p>
   <p><a href="https://github.com/mitxela/plotterfun" target="_blank" rel="noopener noreferrer">plotterfun</a> by Tim Alex Jacobs (mitxela) inspired plotterLens.</p>
+  <p><a href="https://github.com/fogleman/primitive" target="_blank" rel="noopener noreferrer">primitive</a> by Michael Fogleman is where the method of the Letters and Shapes films comes from (<a href="licenses/primitive-MIT.txt" target="_blank">MIT License</a>). The letters are from <a href="https://github.com/notofonts/latin-greek-cyrillic" target="_blank" rel="noopener noreferrer">Noto Serif</a> by the Noto Project Authors (<a href="fonts/NotoSerif-OFL.txt" target="_blank">SIL Open Font License</a>).</p>
   <h3>License</h3>
   <p><a href="https://github.com/BAngermann/plotterLensSimple/blob/simple-contour-ui/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>, copyright © 2026 Edward Ward. You may use, change and share the app as long as the copyright and license notice stay with it. It comes without any warranty.</p>
   <button id="closeCredits">Close</button>
 </dialog>
 <script src="styles.js"></script>
+<script src="noto-serif.js"></script>
+<script src="primitive.js"></script>
 <script>
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.5.0"; // written into saved plots: raise it with every published change
+  const VERSION = "1.6.0"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -166,7 +188,16 @@
     ["a4", "tris", "bw", 3.5],
     ["a4", "ridges", "cmyk", 2.5],
     ["a4", "growth", "cmyk", 1.8],
-    ["a4panels", "contour", "cmyk", 14]
+    ["a4panels", "contour", "cmyk", 14],
+    // Drawn from solid shapes by primitive.js; they start out with this many. See "letters and shapes" below.
+    ["square10", "letters", "br", 250],
+    ["square10", "letters", "cmyk", 250],
+    ["square10", "shapes", "br", 250],
+    ["square10", "shapes", "cmyk", 250],
+    ["a4", "letters", "br", 250],
+    ["a4", "letters", "cmyk", 250],
+    ["a4", "shapes", "br", 250],
+    ["a4", "shapes", "cmyk", 250]
   ].map(([paper, style, inks, start]) => [`${style}-${inks}-${paper}`, { ...PAPERS[paper], paper, style, inks, start }]));
   const INK_NAMES = { cmyk: "CMYK", rgbk: "black, red, green, blue", bw: "black and grey", br: "black and red" };
   const PAPER = "#ebe5d9", BAND = "#d5ccba";
@@ -177,14 +208,18 @@
   const CONTRAST = [0.4, 3];
   const KEY = TEST ? "plotterlens-simple-test" : "plotterlens-simple";
   const isContour = (film) => film.style === "contour";
-  const limits = (film) => (!isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
+  const isShapes = (film) => film.style === "letters" || film.style === "shapes";
+  const styleName = (film) => ({ letters: "Letters", shapes: "Shapes" })[film.style] || Plot.STYLES[film.style].name;
+  const limits = (film) => (isShapes(film) ? [20, 400] : !isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
   // film: the pack in the camera, left: its unexposed sheets. Every film keeps its own settings.
   // meta: write how a plot was made into its SVG.
-  const S = { film: null, left: 0, meta: true, tune: {} };
+  // letters: what the Letters film draws with, as typed when it was loaded. Empty: A to Z.
+  const S = { film: null, left: 0, meta: true, letters: "", tune: {} };
   for (const id in FILMS) S.tune[id] = { amount: FILMS[id].start, contrast: 1.3 };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
     if (saved.meta === false) S.meta = false;
+    if (typeof saved.letters === "string") S.letters = saved.letters.slice(0, 40);
     if (!saved.tune) { // saved by a version that only had contour films
       const was = { square10: "contour-rgbk-square10", a4: "contour-rgbk-a4", square10c: "contour-cmyk-square10", a4c: "contour-cmyk-a4" };
       saved.film = was[saved.film]; saved.tune = {};
@@ -195,7 +230,7 @@
     }
     for (const id in FILMS) {
       const t = saved.tune[id]; if (!t) continue;
-      if (Number.isFinite(t.amount)) S.tune[id].amount = clamp(isContour(FILMS[id]) ? Math.round(t.amount) : t.amount, ...limits(FILMS[id]));
+      if (Number.isFinite(t.amount)) S.tune[id].amount = clamp(isContour(FILMS[id]) || isShapes(FILMS[id]) ? Math.round(t.amount) : t.amount, ...limits(FILMS[id]));
       if (Number.isFinite(t.contrast)) S.tune[id].contrast = clamp(t.contrast, ...CONTRAST);
     }
     if (Object.hasOwn(FILMS, saved.film) && saved.left >= 1) { S.film = saved.film; S.left = Math.min(Math.floor(saved.left), FILMS[S.film].sheets); }
@@ -317,6 +352,7 @@
   }
 
   // ---------------- live view ----------------
+  let busy = false; // while a plot is made and saved
   let frame = null, dirty = false, lastGrab = 0, gap = 120;
   function draw(paths) {
     const k = screen.sc * screen.dpr;
@@ -349,10 +385,79 @@
     });
     ctx.globalCompositeOperation = "source-over";
   }
+  // ---------------- letters and shapes ----------------
+  // These films place solid shapes on top of each other until the drawing is close to the picture. While the camera
+  // runs, the shapes of the last picture are moved along with the new one, and the search is short. The shutter
+  // freezes the picture and searches it properly before saving.
+  const LOOK = { spacing: 0.6, outlines: true }, FACES = ["tri", "rect", "oval", "mix"]; // mm between the closest lines; the kinds the Shapes film picks from
+  const MODEL_RES = 128, SEARCH = 45, LONGEST = 6000; // pixels across the short side that are compared; ms to search each live picture, and for a saved one
+  const randomFace = () => FACES[Math.random() * FACES.length | 0];
+  let model = null, modelKey = "", shot = null, face = randomFace(), started = false; // shot: the picture on screen, { px, w, h, taken }
+  let asked = 0, pause = 0, reader; // reader: undefined before its first use, null if this browser has none
+  const known = (text) => [...text.normalize("NFC")].filter((c) => c !== " " && NotoSerif.weights[900][c]);
+  const glyphs = (text) => { const list = known(text); return Primitive.glyphs(NotoSerif, 900, list.length ? list : [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"]); };
+  function makeModel(f, dw, dh, res, kind, text) {
+    const s = res / Math.min(dw, dh), m = new Primitive.Model(Math.round(dw * s), Math.round(dh * s));
+    m.options(f.style === "letters" ? "glyph" : kind, f.inks);
+    if (f.style === "letters") m.glyphs = glyphs(text);
+    return m;
+  }
+  function readShot() { // the next camera picture for these films, or null if there is none yet
+    const t = performance.now(), due = t - asked > pause, { w, h } = model;
+    if (reader === undefined) try { reader = Primitive.reader(); } catch (e) { reader = null; }
+    if (reader && reader.ok()) {
+      try {
+        const got = reader.get(), taken = new Date(Date.now() - (t - asked));
+        if (due && !reader.busy()) { asked = t; reader.ask(video, video.videoWidth, video.videoHeight, w, h, mirrored); } // the next one, while this one is searched
+        return got && got.w === w && got.h === h ? { px: got.px.slice(), w, h, taken } : null;
+      } catch (e) { reader.fail(String(e)); return null; }
+    }
+    if (!due) return null;
+    asked = t; hold();
+    small.canvas.width = w; small.canvas.height = h; small.imageSmoothingQuality = "high";
+    small.drawImage(held.canvas, 0, 0, w, h);
+    return { px: small.getImageData(0, 0, w, h).data, w, h, taken: heldAt };
+  }
+  function drawShapes() {
+    const k = screen.sc * screen.dpr, x = Math.round((screen.x + sheet.mx * screen.sc) * screen.dpr), y = Math.round((screen.y + sheet.my * screen.sc) * screen.dpr);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = BAND; ctx.fillRect(0, 0, view.width, view.height);
+    ctx.drawImage(Primitive.bitmap(model, LOOK, sheet.dw / model.w, Math.max(1, Math.round(sheet.dw * k)), Math.max(1, Math.round(sheet.dh * k)), PAPER), x, y);
+  }
+  function tickShapes() {
+    const { dw, dh } = sheet, key = [S.film, dw, dh, face, S.letters].join("|"), n = tune().amount;
+    if (key !== modelKey) { modelKey = key; model = makeModel(film(), dw, dh, MODEL_RES, face, S.letters); shot = null; started = false; dirty = true; }
+    const got = ready() ? readShot() : null, t0 = performance.now(), took = () => performance.now() - t0;
+    if (got) {
+      shot = got; dirty = true;
+      model.target(shot.px, tune().contrast);
+      if (started) model.follow(() => took() > SEARCH * 0.6, model.shapes.length >= n); else { model.clear(); model.best = 0; started = true; }
+      if (model.shapes.length > n) model.shapes.length = n;
+      for (let i = 0; model.shapes.length < n && (i < 4 || took() < SEARCH); i++) if (!model.step(30, 20, 1)) break;
+    }
+    if (!dirty) return;
+    dirty = false; drawShapes();
+    if (got) pause = Math.max(60, took() * 1.3); // leaves the phone some rest
+  }
+  async function exposeShapes() { // the frozen picture, searched properly; returns the lines to plot
+    const n = tune().amount, m = model, t0 = performance.now(), took = () => performance.now() - t0;
+    m.target(shot.px, tune().contrast); m.clear();
+    for (let misses = 0; m.shapes.length < n && misses < 5 && took() < LONGEST;) {
+      const t1 = performance.now(), quick = took() > LONGEST / 2; // many letters on a slow phone: finish with a shorter search
+      while (m.shapes.length < n && misses < 5 && performance.now() - t1 < SEARCH) if (m.step(...(quick ? [30, 20, 1] : [200, 80, 4]))) misses = 0; else misses++;
+      if (sheet && m === model) drawShapes();
+      show("hud", `Drawing ${m.shapes.length} of ${n}`);
+      await new Promise((r) => setTimeout(r));
+    }
+    show("hud", undefined, 300);
+    return Primitive.lines(m, LOOK, sheet.dw / m.w, sheet.dw, sheet.dh).map(({ pen, pts }) => ({ pen, pts: pts.map((v, i) => v + (i & 1 ? sheet.my : sheet.mx)) }));
+  }
+
   let timing = null; // temporary: set by timing.js
   function tick(t) {
     requestAnimationFrame(tick);
     if (!sheet) return;
+    if (isShapes(film())) { if (!busy && $("loader").hidden) tickShapes(); return; }
     if (!review && ready() && t - lastGrab > gap) {
       lastGrab = t; dirty = true;
       if (multi()) { hold(); drawn = []; frame = true; } else frame = grab(LIVE_RES);
@@ -378,10 +483,10 @@
   // ---------------- gestures ----------------
   // more: 2 for twice as dense as at the start of the swipe
   function setAmount(from, more) {
-    const contour = isContour(film());
-    const n = clamp(contour ? Math.round(from * more) : Math.round(from / Math.sqrt(more) * 20) / 20, ...limits(film()));
+    const contour = isContour(film()), shapes = isShapes(film());
+    const n = clamp(shapes ? Math.round(from * more / 5) * 5 : contour ? Math.round(from * more) : Math.round(from / Math.sqrt(more) * 20) / 20, ...limits(film()));
     tune().amount = n; dirty = true;
-    show("hud", !contour ? `Spacing ${n.toFixed(2)} mm` : film().inks === "cmyk" ? `Lines ${n} per color, ${Plot.blackLines(n)} black` : "Lines " + n);
+    show("hud", shapes ? `${film().style === "letters" ? "Letters" : "Shapes"} ${n}` : !contour ? `Spacing ${n.toFixed(2)} mm` : film().inks === "cmyk" ? `Lines ${n} per color, ${Plot.blackLines(n)} black` : "Lines " + n);
   }
   function setContrast(v) { const c = clamp(Math.round(v * 20) / 20, ...CONTRAST); tune().contrast = c; show("hud", "Contrast " + c.toFixed(2) + "×"); dirty = true; }
   function setFocus(p) { focus = p; $("unfocus").hidden = !p; if (!p) $("mark").classList.remove("on"); dirty = true; }
@@ -410,7 +515,7 @@
     g = { id: e.pointerId, type: "maybe", x: e.clientX, y: e.clientY, amount: tune().amount, contrast: tune().contrast };
     const mine = g;
     g.timer = setTimeout(() => {
-      if (g !== mine || g.type !== "maybe" || !frame || multi()) return;
+      if (g !== mine || g.type !== "maybe" || !frame || multi() || isShapes(film())) return;
       g.type = "focus"; focusAt(g.x, g.y);
       if (navigator.vibrate) navigator.vibrate(18);
     }, 450);
@@ -443,7 +548,7 @@
     if (i >= 0) movePanel(i, e.clientX, e.clientY, e.clientX, e.clientY, Math.exp(-e.deltaY / 400));
   }, { passive: true });
   $("retake").addEventListener("click", () => { if (!busy) setReview(null); });
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("contextmenu", (e) => { if (e.target !== $("letters")) e.preventDefault(); }); // text can still be pasted
   $("unfocus").addEventListener("click", () => setFocus(null));
 
   // ---------------- camera ----------------
@@ -455,6 +560,7 @@
   function stopCamera() {
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null; heldAt = null; video.srcObject = null;
+    if (reader) reader.forget();
   }
   async function startCamera() {
     wanted = true;
@@ -475,7 +581,7 @@
     if (interrupted) { stopCamera(); if (wanted) startCamera(); return; } // waits for the app to be visible again if it is still hidden
     if (error) {
       wanted = false; stopCamera();
-      frame = null; dirty = true;
+      frame = shot = null; modelKey = ""; dirty = true;
       $("flip").hidden = facing === "environment"; // a failed front camera can still be switched back
       $("shutter").setAttribute("aria-label", "Start camera");
       notice(error.name === "NotAllowedError" ? "Allow camera access for this page, then press the shutter."
@@ -531,7 +637,8 @@
     drawLabels();
   }
   async function loadFilm(id, pack) {
-    if ($("loader").classList.contains("loading")) return;
+    if ($("loader").classList.contains("loading") || $("ask").open) return;
+    if (FILMS[id].style === "letters") { const text = await askLetters(); if (text === null) return; S.letters = text; }
     $("loader").classList.add("loading"); pack.classList.add("chosen");
     S.film = id; S.left = FILMS[id].sheets; store();
     counter(); layout();
@@ -548,6 +655,18 @@
     show("toast", `${title(film())} loaded, ${plural(S.left)}`, 2200);
     if (stream) hint();
   }
+  function askLetters() { // the text, or null if the film is not loaded after all
+    const box = $("ask"), input = $("letters");
+    input.value = S.letters; $("lettersNote").hidden = true;
+    box.returnValue = ""; box.showModal(); input.select();
+    return new Promise((r) => box.addEventListener("close", () => r(box.returnValue === "load" ? input.value.trim() : null), { once: true }));
+  }
+  $("askForm").addEventListener("submit", (e) => { // characters the font lacks are left out, but one has to remain
+    const text = $("letters").value.trim();
+    if (e.submitter && e.submitter.value === "load" && text && !known(text).length) { e.preventDefault(); $("lettersNote").hidden = false; $("letters").focus(); }
+  });
+  $("letters").addEventListener("input", () => { $("lettersNote").hidden = true; });
+  $("notLetters").addEventListener("click", () => $("ask").close());
   $("meta").checked = S.meta;
   $("meta").addEventListener("change", (e) => { S.meta = e.target.checked; store(); });
   $("version").textContent = VERSION;
@@ -558,7 +677,7 @@
     const r = $("credits").getBoundingClientRect();
     if (e.target === $("credits") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("credits").close();
   });
-  const title = (f) => `${Plot.STYLES[f.style].name}, ${INK_NAMES[f.inks]}`;
+  const title = (f) => `${styleName(f)}, ${INK_NAMES[f.inks]}`;
   for (const paper in PAPERS) {
     const h = document.createElement("h2"), shelf = document.createElement("div"), { name, sheets, short, long } = PAPERS[paper];
     h.textContent = `${name}, ${plural(sheets)}`; shelf.className = "shelf";
@@ -569,7 +688,7 @@
       label.style.setProperty("--ar", `${short} / ${long}`);
       // One outlined edge per sheet, so the stack is as thick as the pack is full.
       label.style.boxShadow = Array.from({ length: sheets }, (_, i) => `0 ${-2 * i}px 0 #fffdf8, 0 ${-2 * i}px 0 1px #17321b`).join(", ");
-      b.textContent = Plot.STYLES[f.style].name;
+      b.textContent = styleName(f);
       for (const [, color] of Plot.INKS[f.inks]) { const i = document.createElement("i"); i.style.background = color; dots.append(i); }
       pack.append(label, b, dots);
       pack.addEventListener("click", () => loadFilm(id, pack));
@@ -588,6 +707,16 @@
       const s = { mx: side * k, my: top * k, dw: (f.short - 2 * side) * k, dh: (f.long - top - bottom) * k };
       const label = document.getElementById(id).querySelector("canvas"), c = label.getContext("2d"), px = 276 / (f.short * k);
       label.width = 276; label.height = Math.round(f.long * k * px);
+      if (isShapes(f)) { // the apple from a few big shapes
+        const m = makeModel(f, s.dw, s.dh, 64, "mix", ""), pic = apple(s.dw / s.dh), c2 = document.createElement("canvas").getContext("2d");
+        const from = new ImageData(new Uint8ClampedArray(pic.px), pic.w, pic.h); c2.canvas.width = pic.w; c2.canvas.height = pic.h; c2.putImageData(from, 0, 0);
+        const c3 = document.createElement("canvas").getContext("2d"); c3.canvas.width = m.w; c3.canvas.height = m.h; c3.drawImage(c2.canvas, 0, 0, m.w, m.h);
+        m.target(c3.getImageData(0, 0, m.w, m.h).data, 1.3); m.clear();
+        for (let i = 0; i < 60; i++) m.step(60, 30, 2);
+        c.setTransform(px, 0, 0, px, s.mx * px, s.my * px);
+        ink(c, Primitive.lines(m, { spacing: 1.4, outlines: true }, s.dw / m.w, s.dw, s.dh), f.inks, 1.5 / px);
+        continue;
+      }
       const n = f.panels || 1, gap = (f.gap || 0) * k, dh = (s.dh - (n - 1) * gap) / n;
       const paths = Array.from({ length: n }, (_, i) => {
         const shot = apple(s.dw / dh, i ? DETAILS[i - 1] : 1);
@@ -622,7 +751,9 @@
   };
   function metadata(taken, parts) { // parts: what each panel shows, in shares of the photo
     const f = film(), { amount, contrast } = tune(), cmyk = f.inks === "cmyk";
-    const density = !isContour(f) ? `<pl:density unit="mm spacing">${+amount.toFixed(2)}</pl:density>`
+    const xml = (t) => t.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const density = isShapes(f) ? `<pl:density unit="shapes">${amount}</pl:density>\n  ` + (f.style === "letters" ? `<pl:letters>${xml(known(S.letters).join("") || "A to Z")}</pl:letters>` : `<pl:shape>${{ tri: "triangles", rect: "rectangles", oval: "ovals", mix: "mixed" }[face]}</pl:shape>`)
+      : !isContour(f) ? `<pl:density unit="mm spacing">${+amount.toFixed(2)}</pl:density>`
       : `<pl:density unit="${cmyk ? "lines per color" : "lines"}"${cmyk ? ` black="${Plot.blackLines(amount)}"` : ""}>${amount}</pl:density>`;
     return `<metadata><pl:plot xmlns:pl="urn:plotterlens-simple">
   <pl:app>plotterLens Simple</pl:app>
@@ -667,7 +798,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     return true;
   }
-  let busy = false;
+  const picture = () => (started ? shot : null);
   shutter.addEventListener("click", async () => {
     if (busy || starting) return;
     if (!S.left) return;
@@ -679,22 +810,29 @@
     }
     busy = true; shutter.setAttribute("aria-busy", "true");
     try {
-      let taken, parts, shot;
-      if (review) { taken = review.taken; parts = cells.map((_, i) => part(i)); }
+      let taken, parts, shot, paths;
+      if (isShapes(film())) {
+        for (let i = 0; i < 40 && !picture(); i++) { busy = false; await new Promise((r) => setTimeout(r, 50)); busy = true; } // the camera has only just started
+        if (!picture()) throw new Error("no picture");
+        taken = picture().taken;
+        await new Promise((r) => setTimeout(r, 40));
+        paths = await exposeShapes();
+      } else if (review) { taken = review.taken; parts = cells.map((_, i) => part(i)); }
       else { if (!heldAt || !frame) frame = grab(LIVE_RES); taken = heldAt; shot = read(SAVE_RES); } // the picture on screen, not a later one
       const areas = frame;
-      await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
-      const paths = parts ? cells.flatMap((cell, i) => plot(read(PANEL_SAVE, parts[i]), read(PANEL_LIVE, parts[i]), cell)) : plot(shot, areas);
+      if (!paths) await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
+      paths = paths || (parts ? cells.flatMap((cell, i) => plot(read(PANEL_SAVE, parts[i]), read(PANEL_LIVE, parts[i]), cell)) : plot(shot, areas));
       if (!paths.length) show("toast", "Nothing to draw. Point at something with more contrast.", 3000);
       else if (!(await save(fileName(taken), buildSVG(paths, taken, parts)))) show("toast", "Not saved", 2200);
       else { // only a saved plot uses up a sheet
         S.left--; store();
         if (review) setReview(null); else counter();
         show("toast", S.left ? `SVG saved, ${plural(S.left)} left` : "SVG saved, film finished", 2200);
+        if (isShapes(film())) { await new Promise((r) => setTimeout(r, S.left ? 900 : 0)); if (film().style === "shapes") face = randomFace(); } // a moment to see what was saved
         if (!S.left) { await new Promise((r) => setTimeout(r, 1200)); openLoader("Film finished"); }
       }
     } catch (e) { show("toast", "Saving failed. Try again.", 3000); }
-    finally { busy = false; shutter.removeAttribute("aria-busy"); }
+    finally { busy = false; started = false; dirty = true; shutter.removeAttribute("aria-busy"); }
   });
 
   // ---------------- start ----------------
@@ -705,6 +843,7 @@
   function hint() { // on the first run
     if (!$("loader").hidden) return;
     if (multi()) once("-framing", "Drag or pinch the top panel to frame it. Swipe below it for more or fewer lines and for contrast.");
+    else if (isShapes(film())) once("-shapes", `Swipe sideways for more or fewer ${film().style}, up or down for contrast.`);
     else once("-hint", "Swipe sideways for more or fewer lines, up or down for contrast. Hold for a focal point.");
   }
   // In a phone browser tab, the first tap hides the browser's bars. The installed app has none.
@@ -720,7 +859,7 @@
     const script = document.createElement("script");
     script.src = "timing.js";
     script.onload = () => startTiming({
-      S, FILMS, version: VERSION, layout, film, ink, sheet: () => sheet, screen: () => screen,
+      S, FILMS: Object.fromEntries(Object.entries(FILMS).filter(([, f]) => !isShapes(f))), version: VERSION, layout, film, ink, sheet: () => sheet, screen: () => screen,
       video, hold, read, held: () => held.canvas, track: () => stream && stream.getVideoTracks()[0],
       grab: () => grab(liveRes()), plot: (shot) => plot(shot, shot), onPicture: (f) => { timing = f; },
       camera: async () => { // with a film loaded only while measuring
