@@ -246,12 +246,21 @@ const Primitive = (() => {
       this.shapes.push(shape);
       return true;
     }
-    // A new picture that looks much like the last: start from the same shapes and let each adapt a little. The ones
-    // that hardly help any more are dropped, which makes room for new ones.
-    follow(age = 3) {
-      const old = this.shapes; this.clear();
-      const least = this.error * 0.0002;
-      for (const s of old) { const n = this.climb({ t: s.t, v: s.v, g: s.g }, age); if (n.gain > least) this.add(n); }
+    // A new picture that looks much like the last: start from the same shapes and let each adapt a little. A shape goes
+    // only if it makes the picture worse. When the match falls behind what it was, the shapes that help least go too,
+    // which makes room for new ones. After a change of scene everything starts over.
+    // late(): true when time is up; the remaining shapes then stay as they are.
+    follow(late = () => false, age = 3) {
+      const old = this.shapes, was = this.match;
+      this.best = Math.max(was, (this.best || 0) - 0.0005); // forgets slowly: some pictures are harder than others
+      const renew = Math.min(old.length >> 3, Math.round((this.best - was) * 800)), weak = new Set(renew ? [...old].sort((a, b) => a.gain - b.gain).slice(0, renew) : []);
+      this.clear();
+      for (const s of old) {
+        if (weak.has(s)) continue;
+        const n = this.climb({ t: s.t, v: s.v, g: s.g }, late() ? 0 : age);
+        if (n.gain > 0) this.add(n);
+      }
+      if (this.match < was - 0.08) { this.clear(); this.best = 0; }
     }
     get match() { return 1 - Math.sqrt(this.error / (3 * this.w * this.h)); } // 1: every pixel right
   }

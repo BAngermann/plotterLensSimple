@@ -110,12 +110,13 @@
     if (live() && t - last > wait) {
       last = t; const t0 = now(), tries = model.tries;
       aim(video, video.videoWidth, video.videoHeight);
-      if (fresh) model.clear(); else model.follow();
+      if (fresh) { model.clear(); model.best = 0; } else model.follow(() => now() - t0 > BUDGET);
       fresh = false;
+      const kept = Math.min(n, model.shapes.length);
       if (model.shapes.length > n) model.shapes.length = n;
       while (model.shapes.length < n && now() - t0 < BUDGET) if (!model.step(30, 20, 1)) break;
       const search = now() - t0, t1 = now(); draw();
-      report(`${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(now() - t1).toFixed(0)} ms paint`);
+      report(`${kept} kept, ${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(now() - t1).toFixed(0)} ms paint`);
       wait = Math.max(60, (now() - t0) * 1.3);
       return;
     }
