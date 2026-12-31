@@ -18,7 +18,7 @@ The paper works like film in an analog camera. Pick a pack, and every plot uses 
 | A4 | 3 | 10 mm all round |
 | A4, three panels | 3 | 10 mm all round, 6 mm between the panels |
 
-There are 31 films. Each style comes only on the paper it suits:
+There are 29 films. Each style comes only on the paper it suits:
 
 | Style | Paper | CMYK | Black, red, green, blue | Black and grey | Black and red |
 | --- | --- | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ There are 31 films. Each style comes only on the paper it suits:
 | Triangles | A4 | yes | yes | yes | |
 | Ridges | A4 | yes | | | |
 | Growth | A4 | yes | | | |
-| Letters | 10 cm and A4 | yes | | | yes |
+| Letters | A4 | yes | | | yes |
 | Shapes | 10 cm and A4 | yes | | | yes |
 
 - **CMYK** splits the picture into cyan, magenta, yellow and black, and draws the style once per ink. Where lines cross, the inks mix, so translucent pens work best.
