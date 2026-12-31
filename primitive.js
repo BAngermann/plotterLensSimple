@@ -1,0 +1,350 @@
+// TEST: pictures from geometric shapes, for a pen plotter. Used only by primitive.html, not by the app.
+//
+// The method is that of primitive by Michael Fogleman (https://github.com/fogleman/primitive, MIT License, copyright
+// (C) 2016 Michael Fogleman): try random shapes, improve the best one step by step, keep it, and go on with the next.
+//
+// What is different for pens:
+// - Shapes are solid and hide what is below them. Each is filled with evenly spaced lines of one or more pens, so its
+//   color comes from a fixed list (a number of steps per pen) instead of being free.
+// - Because shapes are solid, a shape can be scored from sums along its rows, without visiting its pixels.
+// - Shapes can also be letters: outlines with hollows and holes, as in a font. See KINDS.glyph and Model.glyphs.
+// - The preview only paints shapes over each other. Which lines are really visible is worked out when saving.
+const Primitive = (() => {
+  "use strict";
+  const PEN = 0.3; // mm
+  // Pens in plotting order, with the angle of their lines in degrees and how many steps of line density they have.
+  const INKS = {
+    k: { steps: 6, pens: [["black", "#000000", 45]] },
+    br: { steps: 5, pens: [["red", "#e00000", 75], ["black", "#000000", 15]] },
+    cmyk: { steps: 3, pens: [["yellow", "#ffe600", 0], ["magenta", "#e6007e", 75], ["cyan", "#00a4e4", 15], ["black", "#1a1a1a", 45]] }
+  };
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const rnd = Math.random;
+  const normal = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+
+  // ---------------- colors: every combination of line densities ----------------
+  const CUBE = 20;
+  const palettes = {};
+  function palette(inks) {
+    if (palettes[inks]) return palettes[inks];
+    const { steps, pens } = INKS[inks], fills = [], n = (steps + 1) ** pens.length;
+    for (let i = 0; i < n; i++) {
+      const levels = pens.map((_, p) => Math.floor(i / (steps + 1) ** p) % (steps + 1)), c = [1, 1, 1];
+      pens.forEach(([, hex], p) => { for (let k = 0; k < 3; k++) c[k] *= 1 - levels[p] / steps * (1 - parseInt(hex.slice(1 + 2 * k, 3 + 2 * k), 16) / 255); });
+      fills.push({ levels, c });
+    }
+    const near = new Uint16Array(CUBE ** 3); // the closest fill for each color
+    for (let i = 0; i < near.length; i++) {
+      const r = (i % CUBE + 0.5) / CUBE, g = ((i / CUBE | 0) % CUBE + 0.5) / CUBE, b = ((i / CUBE / CUBE | 0) + 0.5) / CUBE;
+      let best = Infinity;
+      fills.forEach(({ c }, f) => { const d = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2; if (d < best) { best = d; near[i] = f; } });
+    }
+    return (palettes[inks] = { fills, near });
+  }
+
+  // ---------------- shapes ----------------
+  // { t, v }: tri [x, y, x, y, x, y], rect and oval [x, y, half width, half height, angle], glyph [x, y, size, size, angle]
+  // with g: closed outlines as [x, y, x, y, ...] around (0, 0), about 1 high, holes running the other way round (as in
+  // fonts, with curves already turned into short lines).
+  const KINDS = { tri: ["tri"], rect: ["rect"], oval: ["oval"], mix: ["tri", "rect", "oval"], glyph: ["glyph"] };
+  function outline({ t, v, g }, sides = 20) { // a list of closed outlines, each with its corners in order
+    if (t === "tri") return [v];
+    const [x, y, a, b, angle] = v, c = Math.cos(angle), s = Math.sin(angle);
+    const place = (q) => { const out = new Array(q.length); for (let i = 0; i < q.length; i += 2) { const m = a * q[i], n = b * q[i + 1]; out[i] = x + m * c - n * s; out[i + 1] = y + m * s + n * c; } return out; };
+    return t === "glyph" ? g.map(place) : [place(t === "rect" ? BOX : circle(sides))];
+  }
+  const BOX = [-1, -1, 1, -1, 1, 1, -1, 1], circles = {};
+  const circle = (n) => circles[n] || (circles[n] = Array.from({ length: 2 * n }, (_, i) => (i & 1 ? Math.sin : Math.cos)(2 * Math.PI * (i >> 1) / n)));
+  function valid({ t, v }) {
+    if (t === "glyph") return true; // no slivers: no triangle corner below 15 degrees, no bar thinner than 1:8
+    if (t !== "tri") return Math.min(v[2], v[3]) * 8 >= Math.max(v[2], v[3]);
+    const a = Math.hypot(v[2] - v[0], v[3] - v[1]), b = Math.hypot(v[4] - v[2], v[5] - v[3]), c = Math.hypot(v[0] - v[4], v[1] - v[5]);
+    const area = Math.abs((v[2] - v[0]) * (v[5] - v[1]) - (v[4] - v[0]) * (v[3] - v[1]));
+    return area > 0.26 * Math.max(a * b, b * c, c * a); // sin 15 degrees
+  }
+
+  // Crossings along a line as [place, 1 or -1] -> the stretches that are inside. Works for outlines that overlap too.
+  function windings(hits) {
+    hits.sort((a, b) => a[0] - b[0]);
+    const out = []; let n = 0, start = 0;
+    for (const [at, turn] of hits) { if (n === 0) start = at; n += turn; if (n === 0 && at > start) out.push([start, at]); }
+    return out;
+  }
+
+  // ---------------- the search ----------------
+  // w, h: size of the picture that is compared, in pixels. All shapes are in these pixels.
+  class Model {
+    constructor(w, h) {
+      this.w = w; this.h = h; this.size = Math.min(w, h);
+      this.t = new Float32Array(w * h * 3);
+      const n = (w + 1) * h; // running sums along each row
+      this.R = new Float64Array(n); this.G = new Float64Array(n); this.B = new Float64Array(n); this.Q = new Float64Array(n); this.E = new Float64Array(n);
+      this.L = new Float64Array(h); this.H = new Float64Array(h);
+      this.rows = []; this.from = []; this.to = []; this.spans = 0; // the pixels of the shape being looked at
+      this.glyphs = []; // the letters to choose from
+      this.shapes = []; this.tries = 0; this.kinds = KINDS.tri; this.colors = palette("k");
+    }
+    options(kind, inks) { this.kinds = KINDS[kind]; this.inks = inks; this.colors = palette(inks); }
+    // px: RGBA pixels. The tones are stretched to the picture's own range before contrast is applied.
+    target(px, contrast) {
+      const { w, h, t, R, G, B, Q } = this, n = w * h, hist = new Uint32Array(256), gray = this.inks === "k";
+      const lum = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      for (let i = 0; i < n; i++) hist[lum(4 * i) | 0]++;
+      let lo = 0, hi = 255;
+      for (let a = 0; lo < 255 && (a += hist[lo]) < n * 0.02; lo++);
+      for (let a = 0; hi > 0 && (a += hist[hi]) < n * 0.02; hi--);
+      const range = Math.max(hi - lo, 20);
+      for (let y = 0, i = 0; y < h; y++) {
+        let j = y * (w + 1), r = 0, g = 0, b = 0, q = 0;
+        for (let x = 0; x < w; x++, i++, j++) {
+          const l = gray ? lum(4 * i) : 0;
+          for (let k = 0; k < 3; k++) t[3 * i + k] = clamp((((gray ? l : px[4 * i + k]) - lo) / range - 0.5) * contrast + 0.5, 0, 1);
+          const u = t[3 * i], v = t[3 * i + 1], z = t[3 * i + 2];
+          R[j + 1] = r += u; G[j + 1] = g += v; B[j + 1] = b += z; Q[j + 1] = q += u * u + v * v + z * z;
+        }
+      }
+    }
+    clear() { // blank paper: E is how wrong it is
+      const { w, h, t, E } = this; this.error = 0; this.shapes = [];
+      for (let y = 0, i = 0; y < h; y++) {
+        let j = y * (w + 1), e = 0;
+        for (let x = 0; x < w; x++, i += 3, j++) E[j + 1] = e += (1 - t[i]) ** 2 + (1 - t[i + 1]) ** 2 + (1 - t[i + 2]) ** 2;
+        this.error += e;
+      }
+    }
+    cover(shape) { // finds the pixels of a shape: in row rows[i], from from[i] up to to[i]
+      const p = outline(shape); this.spans = 0;
+      if (shape.t === "glyph") this.coverAny(p); else this.coverConvex(p[0]);
+    }
+    put(y, a, b) {
+      const { w } = this; a = clamp(Math.ceil(a - 0.5), 0, w); b = clamp(Math.ceil(b - 0.5), 0, w);
+      if (b > a) { const i = this.spans++; this.rows[i] = y; this.from[i] = a; this.to[i] = b; }
+    }
+    coverConvex(p) { // every row has one stretch
+      const { h, L, H } = this; let lo = Infinity, hi = -Infinity;
+      for (let i = 1; i < p.length; i += 2) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
+      const y0 = Math.max(0, Math.ceil(lo - 0.5)), y1 = Math.min(h - 1, Math.ceil(hi - 0.5) - 1);
+      for (let y = y0; y <= y1; y++) { L[y] = Infinity; H[y] = -Infinity; }
+      for (let i = 0, k = p.length - 2; i < p.length; k = i, i += 2) {
+        let ax = p[k], ay = p[k + 1], bx = p[i], by = p[i + 1];
+        if (ay > by) { let s = ax; ax = bx; bx = s; s = ay; ay = by; by = s; }
+        const m = (bx - ax) / (by - ay), to = Math.min(y1, Math.ceil(by - 0.5) - 1);
+        for (let y = Math.max(y0, Math.ceil(ay - 0.5)); y <= to; y++) { const x = ax + (y + 0.5 - ay) * m; if (x < L[y]) L[y] = x; if (x > H[y]) H[y] = x; }
+      }
+      for (let y = y0; y <= y1; y++) this.put(y, L[y], H[y]);
+    }
+    coverAny(outlines) { // hollows and holes: walk along each row and count the outlines that are crossed
+      const { h } = this, hits = new Map();
+      for (const p of outlines) for (let i = 0, k = p.length - 2; i < p.length; k = i, i += 2) {
+        const up = p[k + 1] > p[i + 1], a = up ? i : k, b = up ? k : i, ay = p[a + 1], by = p[b + 1], m = (p[b] - p[a]) / (by - ay);
+        for (let y = Math.max(0, Math.ceil(ay - 0.5)), to = Math.min(h - 1, Math.ceil(by - 0.5) - 1); y <= to; y++) {
+          const row = hits.get(y), hit = [p[a] + (y + 0.5 - ay) * m, up ? -1 : 1];
+          if (row) row.push(hit); else hits.set(y, [hit]);
+        }
+      }
+      for (const [y, row] of hits) for (const [a, b] of windings(row)) this.put(y, a, b);
+    }
+    gain(shape) { // how much closer the picture gets with this shape in its best fill
+      this.tries++;
+      this.cover(shape);
+      const { w, rows, from, to, R, G, B, Q, E } = this; let n = 0, r = 0, g = 0, b = 0, q = 0, e = 0;
+      for (let s = 0; s < this.spans; s++) {
+        const o = rows[s] * (w + 1), i = o + from[s], j = o + to[s];
+        n += j - i; r += R[j] - R[i]; g += G[j] - G[i]; b += B[j] - B[i]; q += Q[j] - Q[i]; e += E[j] - E[i];
+      }
+      if (n < this.size * this.size / 2000) return -Infinity; // too small to draw
+      const cell = (v) => Math.min(CUBE - 1, v / n * CUBE | 0);
+      shape.fill = this.colors.near[cell(r) + CUBE * (cell(g) + CUBE * cell(b))];
+      const c = this.colors.fills[shape.fill].c;
+      return e - (q - 2 * (c[0] * r + c[1] * g + c[2] * b) + n * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]));
+    }
+    random() {
+      const s = this.size, k = s * 0.05 * Math.pow(12, rnd()), x = rnd() * this.w, y = rnd() * this.h, t = this.kinds[rnd() * this.kinds.length | 0];
+      for (;;) {
+        if (t === "glyph") return { t, v: [x, y, 2 * k, 2 * k, normal() * 0.4], g: this.glyphs[rnd() * this.glyphs.length | 0] };
+        const v = t === "tri" ? [x + normal() * k, y + normal() * k, x + normal() * k, y + normal() * k, x + normal() * k, y + normal() * k]
+          : [x, y, k * (0.3 + rnd()), k * (0.3 + rnd()), rnd() * Math.PI];
+        if (valid({ t, v })) return { t, v };
+      }
+    }
+    mutate({ t, v, g }) {
+      const k = this.size * (rnd() < 0.5 ? 0.06 : 0.015), m = 0.06 * this.size, small = this.size * 0.012;
+      for (;;) {
+        const u = v.slice(), pick = rnd() * 3 | 0, i = t === "tri" ? 2 * pick : pick;
+        const move = (a) => { u[a] = clamp(u[a] + normal() * k, -m, this.w + m); u[a + 1] = clamp(u[a + 1] + normal() * k, -m, this.h + m); };
+        if (t === "tri") move(i);
+        else if (pick === 0) move(0);
+        else if (pick === 1 && g) u[2] = u[3] = Math.max(4 * small, u[2] + normal() * k);
+        else if (pick === 1) { u[2] = Math.max(small, u[2] + normal() * k); u[3] = Math.max(small, u[3] + normal() * k); }
+        else u[4] += normal() * k / this.size * 5;
+        if (valid({ t, v: u })) return { t, v: u, g };
+      }
+    }
+    climb(shape, age) { // small changes, keeping each one that helps, until none has for a while
+      let best = this.gain(shape);
+      for (let i = 0; i < age; i++) { const s = this.mutate(shape), g = this.gain(s); if (g > best) { best = g; shape = s; i = -1; } }
+      shape.gain = best;
+      return shape;
+    }
+    // One more shape: the best of some random ones, improved. Repeated from other starts; the best one stays.
+    step(random = 60, age = 40, starts = 2) {
+      let best = null;
+      for (let s = 0; s < starts; s++) {
+        let top = null, g = -Infinity;
+        for (let i = 0; i < random; i++) { const c = this.random(), v = this.gain(c); if (!top || v > g) { g = v; top = c; } }
+        top = this.climb(top, age);
+        if (!best || top.gain > best.gain) best = top;
+      }
+      return best.gain > 0 && this.add(best);
+    }
+    add(shape) {
+      this.cover(shape);
+      const { w, t, rows, from, to, E } = this, c = this.colors.fills[shape.fill].c;
+      for (let s = 0; s < this.spans; s++) {
+        const y = rows[s], o = y * (w + 1), a = from[s], b = to[s];
+        const was = E[o + b]; let e = E[o + a];
+        for (let x = a, i = 3 * (y * w + a); x < b; x++, i += 3) E[o + x + 1] = e += (c[0] - t[i]) ** 2 + (c[1] - t[i + 1]) ** 2 + (c[2] - t[i + 2]) ** 2;
+        for (let x = b + 1, d = e - was; x <= w; x++) E[o + x] += d;
+      }
+      this.error -= shape.gain;
+      this.shapes.push(shape);
+      return true;
+    }
+    // A new picture that looks much like the last: start from the same shapes and let each adapt a little. The ones
+    // that hardly help any more are dropped, which makes room for new ones.
+    follow(age = 3) {
+      const old = this.shapes; this.clear();
+      const least = this.error * 0.0002;
+      for (const s of old) { const n = this.climb({ t: s.t, v: s.v, g: s.g }, age); if (n.gain > least) this.add(n); }
+    }
+    get match() { return 1 - Math.sqrt(this.error / (3 * this.w * this.h)); } // 1: every pixel right
+  }
+
+  // ---------------- lines of a fill ----------------
+  // look: { spacing: mm between lines at the darkest step, outlines, follow: lines run along each shape }
+  function hatches(shape, inks, look) { // [{ pen, angle, gap }]
+    const { steps, pens } = INKS[inks], { levels } = palette(inks).fills[shape.fill];
+    let turn = 0;
+    if (look.follow) { // the longest side of a triangle, the long axis of the others
+      const v = shape.v;
+      if (shape.t === "tri") { let far = 0; for (let i = 0; i < 6; i += 2) { const x = v[(i + 2) % 6] - v[i], y = v[(i + 3) % 6] - v[i + 1], d = Math.hypot(x, y); if (d > far) { far = d; turn = Math.atan2(y, x); } } }
+      else turn = v[4] + (v[3] > v[2] ? Math.PI / 2 : 0);
+    }
+    const first = pens[pens.length - 1][2];
+    return levels.flatMap((l, pen) => (l ? [{ pen, angle: (pens[pen][2] - (look.follow ? first : 0)) * Math.PI / 180 + turn, gap: look.spacing * steps / l }] : []));
+  }
+  const darkest = (inks) => INKS[inks].pens.length - 1;
+
+  // ---------------- preview: paint the shapes over each other ----------------
+  // k: screen pixels per mm. mm: mm per pixel of the model. The drawing area is dw x dh mm.
+  function paint(c, model, look, k, mm, dw, dh, paper) {
+    const { inks } = model, { pens } = INKS[inks], base = c.getTransform(), tiles = {};
+    const tile = (pen, gap) => tiles[pen + "/" + gap] || (tiles[pen + "/" + gap] = (() => {
+      const cv = document.createElement("canvas"), x = cv.getContext("2d"), n = cv.width = Math.max(2, Math.round(gap * k));
+      cv.height = 4; x.fillStyle = pens[pen][1]; const line = Math.max(1, PEN * n / gap); x.fillRect((n - line) / 2, 0, line, 4);
+      return { p: c.createPattern(cv, "repeat"), s: gap / n };
+    })());
+    c.save(); c.beginPath(); c.rect(0, 0, dw, dh); c.clip();
+    c.fillStyle = paper; c.fillRect(0, 0, dw, dh);
+    c.lineWidth = Math.max(PEN, 1 / k); c.lineJoin = "round"; c.strokeStyle = pens[darkest(inks)][1];
+    for (const s of model.shapes) {
+      const path = new Path2D();
+      for (const p of outline(s, 40)) { path.moveTo(p[0] * mm, p[1] * mm); for (let i = 2; i < p.length; i += 2) path.lineTo(p[i] * mm, p[i + 1] * mm); path.closePath(); }
+      c.fillStyle = paper; c.fill(path);
+      if (pens.length > 1) c.globalCompositeOperation = "multiply";
+      for (const { pen, angle, gap } of hatches(s, inks, look)) {
+        const { p: pattern, s: scale } = tile(pen, gap);
+        pattern.setTransform(new DOMMatrix().rotate(angle * 180 / Math.PI + 90).scale(scale).translate(-0.5 / scale * gap, 0));
+        c.fillStyle = pattern; c.fill(path);
+      }
+      c.globalCompositeOperation = "source-over";
+      if (look.outlines) c.stroke(path);
+    }
+    c.restore(); c.setTransform(base);
+  }
+
+  // ---------------- saving: the visible parts of every line ----------------
+  // Where the line from (x, y) along (dx, dy) is inside a convex shape between a and b, as [[from, to]].
+  function inside(edges, x, y, dx, dy, a, b) {
+    for (let i = 0; i < edges.length; i += 3) {
+      const d = edges[i] * dx + edges[i + 1] * dy, o = edges[i] * x + edges[i + 1] * y - edges[i + 2]; // inside: o + s * d <= 0
+      if (Math.abs(d) < 1e-12) { if (o > 0) return []; continue; }
+      const s = -o / d;
+      if (d > 0) { if (s < b) b = s; } else if (s > a) a = s;
+      if (a >= b) return [];
+    }
+    return [[a, b]];
+  }
+  // The same for any outlines: there can be several stretches.
+  function insideAny(outlines, x, y, dx, dy, from, to) {
+    const hits = [];
+    for (const p of outlines) for (let i = 0, k = p.length - 2; i < p.length; k = i, i += 2) {
+      const a = (p[k + 1] - y) * dx - (p[k] - x) * dy, b = (p[i + 1] - y) * dx - (p[i] - x) * dy; // distances from the line
+      if (a < 0 === b < 0) continue;
+      const m = a / (a - b), hx = p[k] + m * (p[i] - p[k]), hy = p[k + 1] + m * (p[i + 1] - p[k + 1]);
+      hits.push([(hx - x) * dx + (hy - y) * dy, a < 0 ? 1 : -1]);
+    }
+    return windings(hits).map(([a, b]) => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => b > a);
+  }
+  function solidOf(outlines, any) { // ready for clipping: a convex shape as half planes, and the box around it
+    const box = [Infinity, Infinity, -Infinity, -Infinity], p = outlines[0], edges = [];
+    for (const q of outlines) for (let i = 0; i < q.length; i += 2) { box[0] = Math.min(box[0], q[i]); box[1] = Math.min(box[1], q[i + 1]); box[2] = Math.max(box[2], q[i]); box[3] = Math.max(box[3], q[i + 1]); }
+    if (any) return { outlines, box, inside: (...line) => insideAny(outlines, ...line) };
+    let area = 0;
+    for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; area += p[i] * p[j + 1] - p[j] * p[i + 1]; }
+    const turn = area > 0 ? 1 : -1;
+    for (let i = 0; i < p.length; i += 2) {
+      const j = (i + 2) % p.length, ex = p[j] - p[i], ey = p[j + 1] - p[i + 1], l = Math.hypot(ex, ey) || 1, nx = turn * ey / l, ny = -turn * ex / l;
+      edges.push(nx, ny, nx * p[i] + ny * p[i + 1]);
+    }
+    return { outlines, box, inside: (...line) => inside(edges, ...line) };
+  }
+  // Returns [{ pen, pts: [x, y, x, y] }] in mm from the corner of the drawing area.
+  function lines(model, look, mm, dw, dh) {
+    const { inks } = model, out = [], sheet = solidOf([[0, 0, dw, 0, dw, dh, 0, dh]]), joined = new Map();
+    const solid = model.shapes.map((s) => solidOf(outline(s, 64).map((p) => p.map((v) => v * mm)), s.t === "glyph"));
+    // Cuts one straight line down to what no later shape hides.
+    const visible = (i, x, y, dx, dy, a, b, emit) => {
+      let parts = sheet.inside(x, y, dx, dy, a, b);
+      for (let j = i + 1; j < solid.length && parts.length; j++) {
+        const { box } = solid[j], s = parts[0][0], e = parts[parts.length - 1][1], xs = x + s * dx, xe = x + e * dx, ys = y + s * dy, ye = y + e * dy;
+        if (Math.max(xs, xe) < box[0] || Math.min(xs, xe) > box[2] || Math.max(ys, ye) < box[1] || Math.min(ys, ye) > box[3]) continue;
+        for (const cut of solid[j].inside(x, y, dx, dy, s, e)) parts = parts.flatMap(([p, q]) => (cut[1] <= p || cut[0] >= q ? [[p, q]] : [[p, cut[0]], [cut[1], q]].filter(([u, v]) => v - u > 1e-9)));
+      }
+      for (const [p, q] of parts) emit(p, q);
+    };
+    model.shapes.forEach((shape, i) => {
+      const { outlines } = solid[i];
+      for (const { pen, angle, gap } of hatches(shape, inks, look)) {
+        const dx = Math.cos(angle), dy = Math.sin(angle); let lo = Infinity, hi = -Infinity;
+        for (const p of outlines) for (let k = 0; k < p.length; k += 2) { const v = p[k + 1] * dx - p[k] * dy; if (v < lo) lo = v; if (v > hi) hi = v; }
+        for (let n = Math.ceil(lo / gap); n * gap <= hi; n++) {
+          const x = -dy * n * gap, y = dx * n * gap;
+          // Neighbors with the same lines share them: collected first, so that pieces that touch become one.
+          for (const [from, to] of solid[i].inside(x, y, dx, dy, -1e6, 1e6)) visible(i, x, y, dx, dy, from, to, (a, b) => {
+            const key = [pen, angle.toFixed(6), gap.toFixed(6), n].join(), row = joined.get(key) || { pen, x, y, dx, dy, back: n & 1, parts: [] };
+            joined.set(key, row); row.parts.push([a, b]);
+          });
+        }
+      }
+      if (look.outlines) for (const p of outlines) for (let k = 0; k < p.length; k += 2) {
+        const m = (k + 2) % p.length, ex = p[m] - p[k], ey = p[m + 1] - p[k + 1], l = Math.hypot(ex, ey); if (l < 1e-9) continue;
+        visible(i, p[k], p[k + 1], ex / l, ey / l, 0, l, (a, b) => {
+          const q = [p[k] + a * ex / l, p[k + 1] + a * ey / l, p[k] + b * ex / l, p[k + 1] + b * ey / l], was = out[out.length - 1];
+          if (was && was.shape === i && Math.hypot(was.pts[was.pts.length - 2] - q[0], was.pts[was.pts.length - 1] - q[1]) < 1e-6) was.pts.push(q[2], q[3]);
+          else out.push({ pen: darkest(inks), pts: q, shape: i });
+        });
+      }
+    });
+    const fill = [];
+    for (const { pen, x, y, dx, dy, back, parts } of joined.values()) {
+      parts.sort((a, b) => a[0] - b[0]);
+      const runs = [];
+      for (const [a, b] of parts) { const r = runs[runs.length - 1]; if (r && a - r[1] < 0.02) r[1] = Math.max(r[1], b); else runs.push([a, b]); }
+      for (const [a, b] of runs) if (b - a > PEN) { const [s, e] = back ? [b, a] : [a, b]; fill.push({ pen, pts: [x + s * dx, y + s * dy, x + e * dx, y + e * dy] }); } // shorter ones would be dots
+    }
+    return fill.concat(out);
+  }
+
+  return { PEN, INKS, KINDS, Model, palette, outline, hatches, paint, lines };
+})();
