@@ -50,7 +50,7 @@ The number on the shutter is how many sheets are left. Only a saved plot uses on
 
 ## Bars
 
-The picture is cut into upright stripes, 3 mm to 3 cm wide. Down the middle of each runs one line that gets wider where the picture is darker. Swipe sideways for more or fewer stripes.
+The picture is cut into upright stripes, 3 mm to 1 cm wide. Down the middle of each runs one line that gets wider where the picture is darker. Swipe sideways for more or fewer stripes.
 
 - The tone of a stripe is an average that reaches half way into its neighbours, so fine patterns in the picture don't flicker.
 - A wide line is filled with parallel strokes 0.27 mm apart, for a 0.3 mm pen. The outer strokes follow its edges, and the others only end inside, so no line ends show at the edges.

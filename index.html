@@ -229,7 +229,7 @@
   const isContour = (film) => film.style === "contour";
   const isShapes = (film) => film.style === "letters" || film.style === "shapes";
   const styleName = (film) => ({ letters: "Letters", shapes: "Shapes" })[film.style] || Plot.STYLES[film.style].name;
-  const limits = (film) => (isShapes(film) ? [20, 400] : film.style === "bars" ? [3, 30] : !isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
+  const limits = (film) => (isShapes(film) ? [20, 400] : film.style === "bars" ? [3, 10] : !isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
   // film: the pack in the camera, name: what it is called, left: its unexposed sheets. used: the names of all packs so far. Every film keeps its own settings.
   // meta: write how a plot was made into its SVG. photo: keep the whole camera picture in there too.
   // letters: what the Letters film draws with, as typed when it was loaded. Empty: A to Z.

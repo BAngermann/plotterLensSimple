@@ -935,7 +935,7 @@ const Plot = (() => {
   // A wide line is filled with strokes. The two outer ones follow its edges exactly. Each one further in keeps the same
   // distance from the edge all along, so strokes only ever end in the middle of the line, where nobody sees the end.
   const PITCH = PEN * 0.9; // from stroke to stroke: a small overlap, so that no paper shows through
-  const FULL = 0.94; // the most of a stripe that is filled, so that neighbours stay apart
+  const FULL = 0.92; // the most of a stripe that is filled, so that neighbours stay apart
   function genBars(d) {
     const n = Math.max(1, Math.round(d.dw / spacing)), S = d.dw / n, f = focal(), out = [];
     const m = Math.ceil(d.dh / 0.25), dy = d.dh / m, ys = Array.from({ length: m + 1 }, (_, j) => d.my + j * dy);
