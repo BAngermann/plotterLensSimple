@@ -110,13 +110,14 @@
     if (live() && t - last > wait) {
       last = t; const t0 = now(), tries = model.tries;
       aim(video, video.videoWidth, video.videoHeight);
-      if (fresh) { model.clear(); model.best = 0; } else model.follow(() => now() - t0 > BUDGET);
+      const t2 = now(); // reading the camera can take long on a phone: the search has its own time, and always gets a few shapes further
+      if (fresh) { model.clear(); model.best = 0; } else model.follow(() => now() - t2 > BUDGET * 0.6, model.shapes.length >= n);
       fresh = false;
       const kept = Math.min(n, model.shapes.length);
       if (model.shapes.length > n) model.shapes.length = n;
-      while (model.shapes.length < n && now() - t0 < BUDGET) if (!model.step(30, 20, 1)) break;
-      const search = now() - t0, t1 = now(); draw();
-      report(`${kept} kept, ${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(now() - t1).toFixed(0)} ms paint`);
+      for (let i = 0; model.shapes.length < n && (i < 4 || now() - t2 < BUDGET); i++) if (!model.step(30, 20, 1)) break;
+      const search = now() - t2, t1 = now(); draw();
+      report(`${kept} kept, ${(t2 - t0).toFixed(0)} ms camera, ${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(now() - t1).toFixed(0)} ms paint`);
       wait = Math.max(60, (now() - t0) * 1.3);
       return;
     }

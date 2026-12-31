@@ -249,11 +249,12 @@ const Primitive = (() => {
     // A new picture that looks much like the last: start from the same shapes and let each adapt a little. A shape goes
     // only if it makes the picture worse. When the match falls behind what it was, the shapes that help least go too,
     // which makes room for new ones. After a change of scene everything starts over.
+    // full: all shapes wanted are there. Only then are weak ones replaced, or a slow phone would lose more than it adds.
     // late(): true when time is up; the remaining shapes then stay as they are.
-    follow(late = () => false, age = 3) {
+    follow(late = () => false, full = true, age = 3) {
       const old = this.shapes, was = this.match;
-      this.best = Math.max(was, (this.best || 0) - 0.0005); // forgets slowly: some pictures are harder than others
-      const renew = Math.min(old.length >> 3, Math.round((this.best - was) * 800)), weak = new Set(renew ? [...old].sort((a, b) => a.gain - b.gain).slice(0, renew) : []);
+      this.best = full ? Math.max(was, (this.best || 0) - 0.001) : 0; // forgets slowly: some pictures are harder than others
+      const renew = full ? Math.min(12, old.length >> 3, Math.round((this.best - was) * 800)) : 0, weak = new Set(renew ? [...old].sort((a, b) => a.gain - b.gain).slice(0, renew) : []);
       this.clear();
       for (const s of old) {
         if (weak.has(s)) continue;
@@ -262,7 +263,7 @@ const Primitive = (() => {
       }
       if (this.match < was - 0.08) { this.clear(); this.best = 0; }
     }
-    get match() { return 1 - Math.sqrt(this.error / (3 * this.w * this.h)); } // 1: every pixel right
+    get match() { return 1 - Math.sqrt(Math.max(0, this.error) / (3 * this.w * this.h)); } // 1: every pixel right
   }
 
   // ---------------- lines of a fill ----------------
