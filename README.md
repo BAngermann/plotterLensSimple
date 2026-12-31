@@ -18,10 +18,10 @@ The paper works like film in an analog camera. Pick a pack, and every plot uses 
 | A4 | 3 | 10 mm all round |
 | A4, three panels | 3 | 10 mm all round, 6 mm between the panels |
 
-There are 29 films. Each style comes only on the paper it suits:
+There are 33 films. Each style comes only on the paper it suits:
 
-| Style | Paper | CMYK | Black, red, green, blue | Black and grey | Black and red |
-| --- | --- | --- | --- | --- | --- |
+| Style | Paper | CMYK | Black, red, green, blue | Black and grey | Black and red | Black |
+| --- | --- | --- | --- | --- | --- | --- |
 | Contour | 10 cm | yes | yes | yes | |
 | Contour | A4 | yes | yes | | |
 | Contour | A4, three panels | yes | | | |
@@ -36,6 +36,7 @@ There are 29 films. Each style comes only on the paper it suits:
 | Ridges | A4 | yes | | | |
 | Growth | A4 | yes | | | |
 | Letters | A4 | yes | | | yes |
+| Bars | 10 cm and A4 | yes | | | | yes |
 | Shapes | 10 cm and A4 | yes | | | yes |
 
 - **CMYK** splits the picture into cyan, magenta, yellow and black, and draws the style once per ink. Where lines cross, the inks mix, so translucent pens work best.
@@ -46,6 +47,16 @@ There are 29 films. Each style comes only on the paper it suits:
 Every film remembers its own density and contrast. To drop a film, delete its line in the `FILMS` list in `index.html`.
 
 The number on the shutter is how many sheets are left. Only a saved plot uses one up, and a half-used pack stays loaded when you close the app.
+
+## Bars
+
+The picture is cut into upright stripes, 3 mm to 3 cm wide. Down the middle of each runs one line that gets wider where the picture is darker. Swipe sideways for more or fewer stripes.
+
+- The tone of a stripe is an average that reaches half way into its neighbours, so fine patterns in the picture don't flicker.
+- A wide line is filled with parallel strokes 0.27 mm apart, for a 0.3 mm pen. The outer strokes follow its edges, and the others only end inside, so no line ends show at the edges.
+- In CMYK every ink has its own place, a quarter of a stripe further on.
+
+Dark pictures take a lot of ink: about 100 m of lines on A4 in black, and 250 m in CMYK.
 
 ## Letters and shapes
 
@@ -105,6 +116,7 @@ The aim is a camera, not an editor: point, press, plot. The changes are on the `
 - **Film packs.** Paper, style and inks are chosen together by loading a pack with a fixed number of sheets, instead of in a style carousel and a settings menu. The 10 cm square with instant-photo margins and the A4 page with three panels are new.
 - **CMYK films.** The style is drawn separately for cyan, magenta, yellow and black, mixed with multiply. Styles built on a regular pattern turn or shift it for each ink, so the pens don't draw the same lines.
 - **Black and grey, and black and red films.**
+- **Bars films.**
 - **Letters and Shapes films**, with a method from [primitive](https://github.com/fogleman/primitive).
 
 **Changed**

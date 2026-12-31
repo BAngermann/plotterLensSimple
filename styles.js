@@ -4,7 +4,7 @@
 //
 // film has a style (a key of Plot.STYLES) and inks (a key of Plot.INKS). shot and areas are the same picture, areas
 // always at live resolution: pens are picked from it, so a saved plot has the colors seen on screen.
-// All styles except the color handling come from plotterLens by warderoid-ctrl.
+// All styles except Bars and the color handling come from plotterLens by warderoid-ctrl.
 const Plot = (() => {
   "use strict";
   const PEN = 0.3; // mm
@@ -17,7 +17,8 @@ const Plot = (() => {
     cmyk: [["yellow", "#ffe600"], ["magenta", "#e6007e"], ["cyan", "#00a4e4"], ["black", "#1a1a1a"]],
     rgbk: [["black", "#000000"], ["red", "#e00000"], ["green", "#008c28"], ["blue", "#0032ff"]],
     bw: [["grey", "#8f8f8f"], ["black", "#000000"]],
-    br: [["red", "#e00000"], ["black", "#000000"]]
+    br: [["red", "#e00000"], ["black", "#000000"]],
+    k: [["black", "#000000"]]
   };
   // draw: the generator, which numbers its own layers. bw: with two pens, the pen for each layer (without it, dark areas are
   // black and light ones grey or red). In CMYK a style is drawn once per ink. turn (degrees) and down (share of the spacing) keep
@@ -33,7 +34,8 @@ const Plot = (() => {
     technical: { name: "Technical", draw: genTechnical, bw: [1, 0, 0] },
     spiral: { name: "Spiral", draw: genSpiral, turn: [0, 90, 180, 270], trim: true },
     ridges: { name: "Ridges", draw: genRidges, down: 0.25, trim: true },
-    growth: { name: "Growth", draw: genGrowth, turn: SCREEN }
+    growth: { name: "Growth", draw: genGrowth, turn: SCREEN },
+    bars: { name: "Bars", draw: genBars }
   };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -54,6 +56,7 @@ const Plot = (() => {
       if (focus) hill(F, shot.w, shot.h, 1);
       lines = isoMulti(F, shot.w, shot.h, steps(amount)).flat().map((pts) => ({ pts }));
     } else lines = run(style, tone, shot.w, shot.h, sheet, amount, focus && { x: sheet.mx + focus.x * sheet.dw, y: sheet.my + focus.y * sheet.dh }, 0);
+    if (INKS[film.inks].length === 1) return lines.map(({ pts }) => ({ pen: 0, pts }));
     const two = INKS[film.inks].length === 2;
     if (two && style.bw) return lines.map((p) => ({ pen: style.bw[p.layer], pts: p.pts }));
     const map = darkness(areas.gray, contrast);
@@ -926,6 +929,108 @@ const Plot = (() => {
       else runs.forEach((r) => out.push({ layer: 0, pts: r }));
     }
     return out;
+  }
+
+  // ---------------- bars: upright stripes, each a line as wide as the picture is dark there ----------------
+  // A wide line is filled with strokes. The two outer ones follow its edges exactly. Each one further in keeps the same
+  // distance from the edge all along, so strokes only ever end in the middle of the line, where nobody sees the end.
+  const PITCH = PEN * 0.9; // from stroke to stroke: a small overlap, so that no paper shows through
+  const FULL = 0.94; // the most of a stripe that is filled, so that neighbours stay apart
+  function genBars(d) {
+    const n = Math.max(1, Math.round(d.dw / spacing)), S = d.dw / n, f = focal(), out = [];
+    const m = Math.ceil(d.dh / 0.25), dy = d.dh / m, ys = Array.from({ length: m + 1 }, (_, j) => d.my + j * dy);
+    // The tone of a stripe: an average that reaches half way into its neighbours and fades out there, then smoothed downwards.
+    const reach = 0.75 * S, nx = Math.max(4, Math.ceil(reach / d.dw * gw)), across = [];
+    for (let i = -nx + 1; i < nx; i++) across.push([i / nx * reach, 1 + Math.cos(Math.PI * i / nx)]);
+    const all = across.reduce((a, [, k]) => a + k, 0), sigma = Math.max(0.6, 0.15 * S), r = Math.ceil(2.5 * sigma / dy);
+    const soft = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-(((i - r) * dy / sigma) ** 2) / 2)), sum = soft.reduce((a, b) => a + b);
+    for (let i = beside ? -1 : 0; i < n; i++) {
+      const x = d.mx + (i + 0.5 + beside) * S; // each ink of a CMYK plot has its own place next to the others
+      const raw = ys.map((y) => { let a = 0; for (const [dx, k] of across) a += k * D(x + dx, y); a /= all; return f ? clamp(a + 0.35 * fall(f, x, y), 0, 1) : a; });
+      const half = new Float64Array(m + 1); // half the width of the line
+      for (let j = 0; j <= m; j++) { let a = 0; for (let k = -r; k <= r; k++) a += soft[k + r] * raw[clamp(j + k, 0, m)]; half[j] = a / sum * FULL * S / 2; }
+      const strokes = wideLine(x, ys, half, dy);
+      for (const pts of joined(strokes, PITCH * 1.3)) out.push({ layer: 0, pts: simplified(pts, 0.01) });
+    }
+    return out;
+  }
+  function wideLine(x, ys, half, dy) {
+    const m = half.length, out = [], most = half.reduce((a, b) => Math.max(a, b)), off = new Float64Array(m);
+    // Where a stroke at distance off from the middle has off > least. Ends are placed between two samples.
+    const runs = (least, side, long) => {
+      let cur = [], top = 0;
+      const flush = () => { if (cur.length >= 4 && top >= long) out.push(cur); cur = []; top = 0; };
+      const cross = (j) => { const t = (least - off[j]) / (off[j + 1] - off[j]); cur.push(x + side * least, ys[j] + t * dy); };
+      for (let j = 0; j < m; j++) {
+        const on = off[j] > least;
+        if (on) { if (!cur.length && j) cross(j - 1); cur.push(x + side * off[j], ys[j]); top = Math.max(top, off[j]); }
+        else if (cur.length) { cross(j - 1); flush(); }
+      }
+      flush();
+    };
+    // Thinner than the pen: a single line, down to a quarter of the pen's width. Lighter than that stays white.
+    let cur = [];
+    const thin = () => { if (cur.length > 2 * 2 / dy) out.push(cur); cur = []; };
+    for (let j = 0; j < m; j++) {
+      const slope = (half[Math.min(m - 1, j + 1)] - half[Math.max(0, j - 1)]) / dy / 2;
+      off[j] = half[j] - PEN / 2 * Math.sqrt(1 + slope * slope);
+      if (half[j] < PEN / 4) thin(); else cur.push(x - Math.max(0, off[j]), ys[j]); // left edge, or the middle
+    }
+    thin();
+    runs(0, 1, PITCH / 5); // right edge: parts from the left one where the line gets wider than the pen
+    for (let k = 1; PEN / 2 + (k - 0.5) * PITCH < most; k++) {
+      const r = PEN / 2 + k * PITCH, w = Math.floor(r / dy), was = Float64Array.from(off);
+      for (let j = 0; j < m; j++) {
+        let v = Infinity;
+        for (let i = Math.max(0, j - w); i <= Math.min(m - 1, j + w); i++) v = Math.min(v, half[i] - Math.sqrt(r * r - ((i - j) * dy) ** 2));
+        off[j] = v;
+      }
+      const inner = Float64Array.from(off);
+      // What is left between the two strokes before these ones gets a line in the middle if it is too wide to leave open.
+      for (let j = 0; j < m; j++) off[j] = was[j] > PITCH * 0.6 && inner[j] < PITCH * 0.25 ? 1 : -1;
+      middle(x, ys, off, dy, out);
+      off.set(inner);
+      runs(PITCH * 0.25, -1, 0); runs(PITCH * 0.25, 1, 0);
+    }
+    return out;
+  }
+  function middle(x, ys, on, dy, out) {
+    for (let j = 0; j < ys.length; j++) if (on[j] > 0) {
+      const from = j; while (j + 1 < ys.length && on[j + 1] > 0) j++;
+      out.push([x, ys[from] - (from ? dy / 2 : 0), x, ys[j] + (j + 1 < ys.length ? dy / 2 : 0)]);
+    }
+  }
+  // Draw strokes in an order with short ways between them, without lifting the pen where one ends next to another.
+  function joined(strokes, near) {
+    const left = strokes.slice(), out = [];
+    if (!left.length) return out;
+    let cur = left.shift().slice();
+    while (left.length) {
+      const x = cur[cur.length - 2], y = cur[cur.length - 1]; let best = Infinity, at = 0, turned = false;
+      left.forEach((q, i) => {
+        const a = Math.hypot(q[0] - x, q[1] - y), b = Math.hypot(q[q.length - 2] - x, q[q.length - 1] - y);
+        if (a < best) { best = a; at = i; turned = false; }
+        if (b < best) { best = b; at = i; turned = true; }
+      });
+      const q = left.splice(at, 1)[0], next = turned ? rev(q) : q;
+      if (best <= near) for (const v of next) cur.push(v); else { out.push(cur); cur = next.slice(); }
+    }
+    out.push(cur);
+    return out;
+  }
+  // Leaves out points that are closer than tol to the line between the ones that stay.
+  function simplified(p, tol) {
+    const keep = new Uint8Array(p.length / 2), stack = [[0, keep.length - 1]]; keep[0] = keep[keep.length - 1] = 1;
+    while (stack.length) {
+      const [a, b] = stack.pop(), ax = p[2 * a], ay = p[2 * a + 1], bx = p[2 * b] - ax, by = p[2 * b + 1] - ay, L = bx * bx + by * by;
+      let far = tol, at = -1;
+      for (let i = a + 1; i < b; i++) {
+        const u = p[2 * i] - ax, v = p[2 * i + 1] - ay, t = L ? clamp((u * bx + v * by) / L, 0, 1) : 0, e = Math.hypot(u - t * bx, v - t * by);
+        if (e > far) { far = e; at = i; }
+      }
+      if (at > 0) { keep[at] = 1; stack.push([a, at], [at, b]); }
+    }
+    const out = []; keep.forEach((k, i) => { if (k) out.push(p[2 * i], p[2 * i + 1]); }); return out;
   }
 
   return { INKS, STYLES, PEN, render, blackLines };

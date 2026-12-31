@@ -137,7 +137,7 @@
   <h2 id="creditsTitle" tabindex="-1" autofocus>plotterLens, film camera version</h2>
   <p>Version <span id="version"></span>. A <a href="https://github.com/BAngermann/plotterLensSimple" target="_blank" rel="noopener noreferrer">modified fork</a> of plotterLens.</p>
   <h3>The originals</h3>
-  <p><a href="https://github.com/warderoid-ctrl/plotterLens" target="_blank" rel="noopener noreferrer">plotterLens</a> by Edward Ward (warderoid-ctrl) is the app this one is based on, and all its drawing styles except Letters and Shapes come from there. It was built for <a href="https://terrapen.xyz" target="_blank" rel="noopener noreferrer">terraPen</a>.</p>
+  <p><a href="https://github.com/warderoid-ctrl/plotterLens" target="_blank" rel="noopener noreferrer">plotterLens</a> by Edward Ward (warderoid-ctrl) is the app this one is based on, and all its drawing styles except Bars, Letters and Shapes come from there. It was built for <a href="https://terrapen.xyz" target="_blank" rel="noopener noreferrer">terraPen</a>.</p>
   <p><a href="https://github.com/warderoid-ctrl/hauntedPoints" target="_blank" rel="noopener noreferrer">hauntedPoints</a>, also by warderoid-ctrl, is where the Contour and Growth styles first appeared.</p>
   <p><a href="https://github.com/mitxela/plotterfun" target="_blank" rel="noopener noreferrer">plotterfun</a> by Tim Alex Jacobs (mitxela) inspired plotterLens.</p>
   <p><a href="https://github.com/fogleman/primitive" target="_blank" rel="noopener noreferrer">primitive</a> by Michael Fogleman is where the method of the Letters and Shapes films comes from (<a href="licenses/primitive-MIT.txt" target="_blank">MIT License</a>). The letters are from <a href="https://github.com/notofonts/latin-greek-cyrillic" target="_blank" rel="noopener noreferrer">Noto Serif</a> by the Noto Project Authors (<a href="fonts/NotoSerif-OFL.txt" target="_blank">SIL Open Font License</a>).</p>
@@ -154,7 +154,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.8.0"; // written into saved plots: raise it with every published change
+  const VERSION = "1.9.0"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -194,6 +194,10 @@
     ["a4", "ridges", "cmyk", 2.5],
     ["a4", "growth", "cmyk", 1.8],
     ["a4panels", "contour", "cmyk", 14],
+    ["square10", "bars", "k", 4],
+    ["square10", "bars", "cmyk", 5],
+    ["a4", "bars", "k", 6],
+    ["a4", "bars", "cmyk", 6],
     // Drawn from solid shapes by primitive.js; they start out with this many. See "letters and shapes" below.
     ["square10", "shapes", "br", 250],
     ["square10", "shapes", "cmyk", 250],
@@ -202,7 +206,7 @@
     ["a4", "shapes", "br", 250],
     ["a4", "shapes", "cmyk", 250]
   ].map(([paper, style, inks, start]) => [`${style}-${inks}-${paper}`, { ...PAPERS[paper], paper, style, inks, start }]));
-  const INK_NAMES = { cmyk: "CMYK", rgbk: "black, red, green, blue", bw: "black and grey", br: "black and red" };
+  const INK_NAMES = { cmyk: "CMYK", rgbk: "black, red, green, blue", bw: "black and grey", br: "black and red", k: "black" };
   // Every pack that is loaded gets a name of its own, such as "fractured carbon", and its plots are saved under it.
   const ADJECTIVES = ("angular bent blunt braided coiled curved flat folded hollow layered pointed round sharp square tangled tapered twisted wrinkled "
     + "bumpy coarse cracked dusty etched glossy grainy greasy matte patterned polished porous rough rusty scratched smooth speckled sticky striped worn "
@@ -225,7 +229,7 @@
   const isContour = (film) => film.style === "contour";
   const isShapes = (film) => film.style === "letters" || film.style === "shapes";
   const styleName = (film) => ({ letters: "Letters", shapes: "Shapes" })[film.style] || Plot.STYLES[film.style].name;
-  const limits = (film) => (isShapes(film) ? [20, 400] : !isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
+  const limits = (film) => (isShapes(film) ? [20, 400] : film.style === "bars" ? [3, 30] : !isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
   // film: the pack in the camera, name: what it is called, left: its unexposed sheets. used: the names of all packs so far. Every film keeps its own settings.
   // meta: write how a plot was made into its SVG. photo: keep the whole camera picture in there too.
   // letters: what the Letters film draws with, as typed when it was loaded. Empty: A to Z.
@@ -510,7 +514,7 @@
     const contour = isContour(film()), shapes = isShapes(film());
     const n = clamp(shapes ? Math.round(from * more / 5) * 5 : contour ? Math.round(from * more) : Math.round(from / Math.sqrt(more) * 20) / 20, ...limits(film()));
     tune().amount = n; dirty = true;
-    show("hud", shapes ? `${film().style === "letters" ? "Letters" : "Shapes"} ${n}` : !contour ? `Spacing ${n.toFixed(2)} mm` : film().inks === "cmyk" ? `Lines ${n} per color, ${Plot.blackLines(n)} black` : "Lines " + n);
+    show("hud", shapes ? `${film().style === "letters" ? "Letters" : "Shapes"} ${n}` : film().style === "bars" ? `Stripes ${Math.round(sheet.dw / n)}, ${n.toFixed(1)} mm apart` : !contour ? `Spacing ${n.toFixed(2)} mm` : film().inks === "cmyk" ? `Lines ${n} per color, ${Plot.blackLines(n)} black` : "Lines " + n);
   }
   function setContrast(v) { const c = clamp(Math.round(v * 20) / 20, ...CONTRAST); tune().contrast = c; show("hud", "Contrast " + c.toFixed(2) + "×"); dirty = true; }
   function setFocus(p) { focus = p; $("unfocus").hidden = !p; if (!p) $("mark").classList.remove("on"); dirty = true; }
