@@ -107,10 +107,12 @@
     gl.useProgram(program);
     const part = gl.getUniformLocation(program, "part"), full = gl.createTexture(), tiny = gl.createTexture(), frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-    let sync = null, buffer = null, w = 0, h = 0, px = null;
+    let sync = null, since = 0, late = 0, bad = "", good = 0, buffer = null, w = 0, h = 0, px = null;
     const forget = () => { if (sync) gl.deleteSync(sync); sync = null; };
     return {
-      ok: () => !gl.isContextLost(), busy: () => !!sync, forget,
+      ok: () => !bad && !gl.isContextLost(), busy: () => !!sync, forget,
+      say: () => `${good} pictures through webgl2, ${late} without a ready signal${bad ? ", then given up: " + bad : ""}${gl.isContextLost() ? ", context lost" : ""}`,
+      fail(why) { bad = why; forget(); }, // from now on through a canvas
       ask(source, sw, sh, mw, mh) {
         if (mw !== w || mh !== h) {
           w = mw; h = mh; px = new Uint8Array(w * h * 4);
@@ -123,38 +125,48 @@
         const s = Math.min(sw / w, sh / h); gl.uniform2f(part, w * s / sw, h * s / sh); gl.drawArrays(gl.TRIANGLES, 0, 3);
         if (buffer) gl.deleteBuffer(buffer); // a new one each time: Chrome's fast way does not work with one that is used again
         buffer = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.length, gl.STREAM_READ);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); since = now();
+        if (!sync) throw new Error("no sync, error " + gl.getError());
       },
       get() {
-        if (!sync || gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return null;
-        forget(); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); return { px, w, h };
+        if (!sync) return null;
+        const wait = gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0), ready = wait === gl.ALREADY_SIGNALED || wait === gl.CONDITION_SATISFIED;
+        // The signal never comes on some phones. Then the pixels are fetched anyway after a while, which waits for them if it has to.
+        if (!ready && now() - since < (late ? 40 : 150)) return null;
+        if (!ready) late++;
+        forget(); px.fill(0); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
+        if (px[3] !== 255) throw new Error("no pixels, error " + gl.getError()); // a picture has no see-through pixels
+        good++; return { px, w, h };
       }
     };
   })();
+  let plain = false; // the bitmap does not work here: always paint
+  const errors = [];
+  function wrong(where, e) { if (errors.length < 10) errors.push(`${where}: ${e && (e.stack || e.message) || e}`); $("copy").disabled = false; }
   function draw(quick) { // quick: for the moving preview
     const { W, H, mx, my, dw, dh } = sheet(), r = Math.min(devicePixelRatio || 1, 3), w = $("stage").clientWidth, h = $("stage").clientHeight, k = Math.min((w - 16) / W, (h - 16) / H) * r;
     if (view.width !== Math.round(w * r) || view.height !== Math.round(h * r)) { view.width = Math.round(w * r); view.height = Math.round(h * r); }
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, view.width, view.height);
     ctx.setTransform(k, 0, 0, k, (view.width - W * k) / 2, (view.height - H * k) / 2);
     ctx.fillStyle = "#fffdf8"; ctx.fillRect(0, 0, W, H); ctx.translate(mx, my);
-    if (quick) { // whole screen pixels, so that nothing gets blurred
+    if (quick && !plain) try { // whole screen pixels, so that nothing gets blurred
       const { e, f } = ctx.getTransform(), W1 = Math.round(dw * k), H1 = Math.round(dh * k);
       if (W1 > 0 && H1 > 0) ctx.putImageData(Primitive.bitmap(model, look(), dw / model.w, W1, H1), Math.round(e), Math.round(f));
       return;
-    }
+    } catch (e) { plain = true; wrong("bitmap", e); }
     Primitive.paint(ctx, model, look(), k, dw / model.w, dw, dh, "#fffdf8");
   }
-  function tick(t) {
-    requestAnimationFrame(tick);
+  function tick(t) { requestAnimationFrame(tick); try { step(t); } catch (e) { wrong("live", e); } }
+  function step(t) {
     if (!model || !(live() || still)) return;
     const n = +$("count").value;
     if (live()) {
       const t0 = now(), use = chip && chip.ok(), due = t0 - asked > wait; let got = null, born = asked;
-      if (use) {
+      if (use) try {
         got = chip.get();
         if (due && !chip.busy()) { asked = t0; chip.ask(video, video.videoWidth, video.videoHeight, model.w, model.h); } // the next one, while this one is searched
         if (got && (got.w !== model.w || got.h !== model.h)) got = null; // the paper was changed meanwhile
-      } else if (due) born = asked = t0;
+      } catch (e) { chip.fail(String(e && e.message || e)); wrong("webgl2", e); return; } else if (due) born = asked = t0;
       if (use ? !got : !due) { spentAsking += now() - t0; if (dirty && model.shapes.length) { draw(true); dirty = false; } return; }
       const t1 = now(), gap = last ? t - last : 0, first = fresh, tries = model.tries; last = t;
       if (use) model.target(got.px, +$("contrast").value); else aim(video, video.videoWidth, video.videoHeight);
@@ -232,8 +244,9 @@
   function logText() {
     const cols = ["move", "gap", "age", "read", "prepare", "search", "paint", "tries", "kept", "shapes", "match"], show = (v, c) => (v === null ? "-" : v.toFixed(c === "move" || c === "match" ? 1 : 0));
     const at = (list, c, q) => { const a = list.map((e) => e[c]).sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * q | 0)]; };
-    const out = ["plotterLens shape test log 2", `${navigator.userAgent}`, `${navigator.hardwareConcurrency} cores, window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, drawing ${view.width} x ${view.height}, camera ${size} ${chip && chip.ok() ? "through webgl2" : "through a canvas"}, compared at ${model.w} x ${model.h}`,
+    const out = ["plotterLens shape test log 3", `${navigator.userAgent}`, `${navigator.hardwareConcurrency} cores, ${chip ? chip.say() : "no webgl2"}, window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, drawing ${view.width} x ${view.height}, camera ${size} ${chip && chip.ok() ? "through webgl2" : "through a canvas"}, compared at ${model.w} x ${model.h}`,
       "move: % change from the last picture. gap: ms since the last picture. age: ms from asking for a picture to having it. read, prepare, search, paint: ms. match: %."];
+    if (errors.length) out.push("", "errors", ...errors);
     for (const { name, live, events } of LOG) {
       out.push("", "== " + name, `${live.length} live pictures`);
       const list = live.filter((e) => e.move !== null).sort((a, b) => a.move - b.move), n = list.length;
