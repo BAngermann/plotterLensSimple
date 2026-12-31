@@ -79,7 +79,7 @@
   const BUDGET = 45; // ms of searching per picture on screen
   const view = $("view"), ctx = view.getContext("2d"), small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const video = document.createElement("video"); video.muted = true; video.playsInline = true;
-  let stream = null, wanted = false, still = null, model = null, fresh = true, dirty = true, saved = "", last = 0, wait = 0;
+  let stream = null, wanted = false, still = null, model = null, fresh = true, dirty = true, saved = "", last = 0, wait = 0, asked = 0, spentAsking = 0;
   const sheet = () => PAPERS[$("paper").value], look = () => ({ spacing: +$("spacing").value, outlines: $("outlines").checked });
   const live = () => stream && video.readyState >= 2 && video.videoWidth > 0;
 
@@ -94,35 +94,80 @@
     const s = Math.min(w / model.w, h / model.h), cw = model.w * s, ch = model.h * s;
     small.canvas.width = model.w; small.canvas.height = model.h; small.imageSmoothingQuality = "high";
     small.drawImage(source, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, model.w, model.h);
-    const { data } = small.getImageData(0, 0, model.w, model.h); read = now();
-    model.target(data, +$("contrast").value);
+    model.target(small.getImageData(0, 0, model.w, model.h).data, +$("contrast").value);
   }
-  let read = 0; // when the picture had been read
-  function draw() {
+  // Camera pictures: the graphics chip shrinks them and hands them over when it is ready, which takes a while on phones.
+  // Meanwhile the page goes on. ask() starts this, get() returns the pixels or null while they are not there yet.
+  const chip = (() => {
+    const gl = document.createElement("canvas").getContext("webgl2", { alpha: false, antialias: false, depth: false }); if (!gl) return null;
+    const make = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; }, program = gl.createProgram();
+    gl.attachShader(program, make(gl.VERTEX_SHADER, "#version 300 es\nuniform vec2 part; out vec2 at; void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); at = 0.5 + (p - 0.5) * part; }"));
+    gl.attachShader(program, make(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float; uniform sampler2D picture; in vec2 at; out vec4 color; void main() { color = texture(picture, at); }"));
+    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    const part = gl.getUniformLocation(program, "part"), full = gl.createTexture(), tiny = gl.createTexture(), frame = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    let sync = null, buffer = null, w = 0, h = 0, px = null;
+    const forget = () => { if (sync) gl.deleteSync(sync); sync = null; };
+    return {
+      ok: () => !gl.isContextLost(), busy: () => !!sync, forget,
+      ask(source, sw, sh, mw, mh) {
+        if (mw !== w || mh !== h) {
+          w = mw; h = mh; px = new Uint8Array(w * h * 4);
+          gl.bindTexture(gl.TEXTURE_2D, tiny); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tiny, 0); gl.viewport(0, 0, w, h);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, full); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); // averages when shrinking
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const s = Math.min(sw / w, sh / h); gl.uniform2f(part, w * s / sw, h * s / sh); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (buffer) gl.deleteBuffer(buffer); // a new one each time: Chrome's fast way does not work with one that is used again
+        buffer = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.length, gl.STREAM_READ);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+      },
+      get() {
+        if (!sync || gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return null;
+        forget(); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); return { px, w, h };
+      }
+    };
+  })();
+  function draw(quick) { // quick: for the moving preview
     const { W, H, mx, my, dw, dh } = sheet(), r = Math.min(devicePixelRatio || 1, 3), w = $("stage").clientWidth, h = $("stage").clientHeight, k = Math.min((w - 16) / W, (h - 16) / H) * r;
     if (view.width !== Math.round(w * r) || view.height !== Math.round(h * r)) { view.width = Math.round(w * r); view.height = Math.round(h * r); }
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, view.width, view.height);
     ctx.setTransform(k, 0, 0, k, (view.width - W * k) / 2, (view.height - H * k) / 2);
     ctx.fillStyle = "#fffdf8"; ctx.fillRect(0, 0, W, H); ctx.translate(mx, my);
+    if (quick) { // whole screen pixels, so that nothing gets blurred
+      const { e, f } = ctx.getTransform(), W1 = Math.round(dw * k), H1 = Math.round(dh * k);
+      if (W1 > 0 && H1 > 0) ctx.putImageData(Primitive.bitmap(model, look(), dw / model.w, W1, H1), Math.round(e), Math.round(f));
+      return;
+    }
     Primitive.paint(ctx, model, look(), k, dw / model.w, dw, dh, "#fffdf8");
   }
   function tick(t) {
     requestAnimationFrame(tick);
     if (!model || !(live() || still)) return;
     const n = +$("count").value;
-    if (live() && t - last > wait) {
-      const gap = last ? t - last : 0, first = fresh; last = t; const t0 = now(), tries = model.tries;
-      aim(video, video.videoWidth, video.videoHeight);
+    if (live()) {
+      const t0 = now(), use = chip && chip.ok(), due = t0 - asked > wait; let got = null, born = asked;
+      if (use) {
+        got = chip.get();
+        if (due && !chip.busy()) { asked = t0; chip.ask(video, video.videoWidth, video.videoHeight, model.w, model.h); } // the next one, while this one is searched
+        if (got && (got.w !== model.w || got.h !== model.h)) got = null; // the paper was changed meanwhile
+      } else if (due) born = asked = t0;
+      if (use ? !got : !due) { spentAsking += now() - t0; if (dirty && model.shapes.length) { draw(true); dirty = false; } return; }
+      const t1 = now(), gap = last ? t - last : 0, first = fresh, tries = model.tries; last = t;
+      if (use) model.target(got.px, +$("contrast").value); else aim(video, video.videoWidth, video.videoHeight);
       const t2 = now(); // reading the camera can take long on a phone: the search has its own time, and always gets a few shapes further
       if (fresh) { model.clear(); model.best = 0; } else model.follow(() => now() - t2 > BUDGET * 0.6, model.shapes.length >= n);
       fresh = false;
       const kept = Math.min(n, model.shapes.length);
       if (model.shapes.length > n) model.shapes.length = n;
       for (let i = 0; model.shapes.length < n && (i < 4 || now() - t2 < BUDGET); i++) if (!model.step(30, 20, 1)) break;
-      const search = now() - t2, t1 = now(); draw(); const t3 = now();
-      report(`${kept} kept, ${(t2 - t0).toFixed(0)} ms camera, ${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(t3 - t1).toFixed(0)} ms paint`);
-      note({ first, gap, read: read - t0, prepare: t2 - read, search, paint: t3 - t1, tries: model.tries - tries, kept, shapes: model.shapes.length, match: 100 * model.match });
-      wait = Math.max(60, (now() - t0) * 1.3);
+      const t3 = now(); draw(true); dirty = false; const t4 = now(), read = t1 - t0 + spentAsking; spentAsking = 0;
+      report(`${kept} kept, ${read.toFixed(0)} ms camera, ${(t3 - t2).toFixed(0)} ms search (${model.tries - tries} tries), ${(t4 - t3).toFixed(0)} ms paint`);
+      note({ first, gap, age: t0 - born, read, prepare: t2 - t1, search: t3 - t2, paint: t4 - t3, tries: model.tries - tries, kept, shapes: model.shapes.length, match: 100 * model.match });
+      wait = Math.max(60, (t4 - t0) * 1.3);
       return;
     }
     if (still) {
@@ -132,8 +177,9 @@
       while (model.shapes.length < n && now() - t0 < BUDGET) { if (!model.step(200, 80, 4)) break; more = true; }
       model.spent += now() - t0;
       if (!more && !model.told) { model.told = true; happened(`still picture: ${model.shapes.length} shapes, ${(100 * model.match).toFixed(1)}% match after ${(model.spent / 1000).toFixed(2)} s of search`); }
-      if (more || dirty) { const t1 = now(); draw(); dirty = false; report(`${(model.spent / 1000).toFixed(1)} s search (${model.tries} tries), ${(now() - t1).toFixed(0)} ms paint`); }
-    } else if (dirty) { draw(); dirty = false; }
+      if (more || dirty) { const t1 = now(); draw(more); dirty = more; // exact once the search is done
+        report(`${(model.spent / 1000).toFixed(1)} s search (${model.tries} tries), ${(now() - t1).toFixed(0)} ms paint`); }
+    }
   }
   let state = "";
   function report(text) {
@@ -184,10 +230,10 @@
   }
   function happened(text) { group().events.push(`${((now() - began) / 1000).toFixed(1)} s: ${text}`); }
   function logText() {
-    const cols = ["move", "gap", "read", "prepare", "search", "paint", "tries", "kept", "shapes", "match"], show = (v, c) => (v === null ? "-" : v.toFixed(c === "move" || c === "match" ? 1 : 0));
+    const cols = ["move", "gap", "age", "read", "prepare", "search", "paint", "tries", "kept", "shapes", "match"], show = (v, c) => (v === null ? "-" : v.toFixed(c === "move" || c === "match" ? 1 : 0));
     const at = (list, c, q) => { const a = list.map((e) => e[c]).sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * q | 0)]; };
-    const out = ["plotterLens shape test log 1", `${navigator.userAgent}`, `${navigator.hardwareConcurrency} cores, window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, drawing ${view.width} x ${view.height}, camera ${size}, compared at ${model.w} x ${model.h}`,
-      "move: % change from the last picture. gap: ms since the last picture. read, prepare, search, paint: ms. match: %."];
+    const out = ["plotterLens shape test log 2", `${navigator.userAgent}`, `${navigator.hardwareConcurrency} cores, window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, drawing ${view.width} x ${view.height}, camera ${size} ${chip && chip.ok() ? "through webgl2" : "through a canvas"}, compared at ${model.w} x ${model.h}`,
+      "move: % change from the last picture. gap: ms since the last picture. age: ms from asking for a picture to having it. read, prepare, search, paint: ms. match: %."];
     for (const { name, live, events } of LOG) {
       out.push("", "== " + name, `${live.length} live pictures`);
       const list = live.filter((e) => e.move !== null).sort((a, b) => a.move - b.move), n = list.length;
@@ -214,7 +260,7 @@
   });
 
   // ---------------- camera and pictures ----------------
-  function stop() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+  function stop() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; if (chip) chip.forget(); }
   async function camera() {
     stop(); wanted = true; $("note").textContent = "Starting camera…";
     try {

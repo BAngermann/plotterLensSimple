@@ -97,51 +97,13 @@ const Primitive = (() => {
     return out;
   }
 
-  // ---------------- the search ----------------
-  // w, h: size of the picture that is compared, in pixels. All shapes are in these pixels.
-  class Model {
+  // ---------------- finding the pixels of a shape ----------------
+  class Rows { // after fill(): the pixels in row rows[i], from from[i] up to to[i], for every i below spans
     constructor(w, h) {
-      this.w = w; this.h = h; this.size = Math.min(w, h);
-      this.t = new Float32Array(w * h * 3);
-      const n = (w + 1) * h; // running sums along each row
-      this.R = new Float64Array(n); this.G = new Float64Array(n); this.B = new Float64Array(n); this.Q = new Float64Array(n); this.E = new Float64Array(n);
-      this.L = new Float64Array(h); this.H = new Float64Array(h);
-      this.rows = []; this.from = []; this.to = []; this.spans = 0; // the pixels of the shape being looked at
-      this.glyphs = []; // the letters to choose from
-      this.shapes = []; this.tries = 0; this.kinds = KINDS.tri; this.colors = palette("k");
+      this.w = w; this.h = h; this.L = new Float64Array(h); this.H = new Float64Array(h);
+      this.rows = []; this.from = []; this.to = []; this.spans = 0;
     }
-    options(kind, inks) { this.kinds = KINDS[kind]; this.inks = inks; this.colors = palette(inks); }
-    // px: RGBA pixels. The tones are stretched to the picture's own range before contrast is applied.
-    target(px, contrast) {
-      const { w, h, t, R, G, B, Q } = this, n = w * h, hist = new Uint32Array(256), gray = this.inks === "k";
-      const lum = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-      for (let i = 0; i < n; i++) hist[lum(4 * i) | 0]++;
-      let lo = 0, hi = 255;
-      for (let a = 0; lo < 255 && (a += hist[lo]) < n * 0.02; lo++);
-      for (let a = 0; hi > 0 && (a += hist[hi]) < n * 0.02; hi--);
-      const range = Math.max(hi - lo, 20);
-      for (let y = 0, i = 0; y < h; y++) {
-        let j = y * (w + 1), r = 0, g = 0, b = 0, q = 0;
-        for (let x = 0; x < w; x++, i++, j++) {
-          const l = gray ? lum(4 * i) : 0;
-          for (let k = 0; k < 3; k++) t[3 * i + k] = clamp((((gray ? l : px[4 * i + k]) - lo) / range - 0.5) * contrast + 0.5, 0, 1);
-          const u = t[3 * i], v = t[3 * i + 1], z = t[3 * i + 2];
-          R[j + 1] = r += u; G[j + 1] = g += v; B[j + 1] = b += z; Q[j + 1] = q += u * u + v * v + z * z;
-        }
-      }
-    }
-    clear() { // blank paper: E is how wrong it is
-      const { w, h, t, E } = this; this.error = 0; this.shapes = [];
-      for (let y = 0, i = 0; y < h; y++) {
-        let j = y * (w + 1), e = 0;
-        for (let x = 0; x < w; x++, i += 3, j++) E[j + 1] = e += (1 - t[i]) ** 2 + (1 - t[i + 1]) ** 2 + (1 - t[i + 2]) ** 2;
-        this.error += e;
-      }
-    }
-    cover(shape) { // finds the pixels of a shape: in row rows[i], from from[i] up to to[i]
-      const p = outline(shape); this.spans = 0;
-      if (shape.t === "glyph") this.coverAny(p); else this.coverConvex(p[0]);
-    }
+    fill(outlines, any) { this.spans = 0; if (any) this.coverAny(outlines); else this.coverConvex(outlines[0]); }
     put(y, a, b) {
       const { w } = this; a = clamp(Math.ceil(a - 0.5), 0, w); b = clamp(Math.ceil(b - 0.5), 0, w);
       if (b > a) { const i = this.spans++; this.rows[i] = y; this.from[i] = a; this.to[i] = b; }
@@ -180,6 +142,48 @@ const Primitive = (() => {
         found[y] = 0;
       }
     }
+  }
+
+  // ---------------- the search ----------------
+  // w, h: size of the picture that is compared, in pixels. All shapes are in these pixels.
+  class Model extends Rows {
+    constructor(w, h) {
+      super(w, h); this.size = Math.min(w, h);
+      this.t = new Float32Array(w * h * 3);
+      const n = (w + 1) * h; // running sums along each row
+      this.R = new Float64Array(n); this.G = new Float64Array(n); this.B = new Float64Array(n); this.Q = new Float64Array(n); this.E = new Float64Array(n);
+      this.glyphs = []; // the letters to choose from
+      this.shapes = []; this.tries = 0; this.kinds = KINDS.tri; this.colors = palette("k");
+    }
+    options(kind, inks) { this.kinds = KINDS[kind]; this.inks = inks; this.colors = palette(inks); }
+    // px: RGBA pixels. The tones are stretched to the picture's own range before contrast is applied.
+    target(px, contrast) {
+      const { w, h, t, R, G, B, Q } = this, n = w * h, hist = new Uint32Array(256), gray = this.inks === "k";
+      const lum = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      for (let i = 0; i < n; i++) hist[lum(4 * i) | 0]++;
+      let lo = 0, hi = 255;
+      for (let a = 0; lo < 255 && (a += hist[lo]) < n * 0.02; lo++);
+      for (let a = 0; hi > 0 && (a += hist[hi]) < n * 0.02; hi--);
+      const range = Math.max(hi - lo, 20);
+      for (let y = 0, i = 0; y < h; y++) {
+        let j = y * (w + 1), r = 0, g = 0, b = 0, q = 0;
+        for (let x = 0; x < w; x++, i++, j++) {
+          const l = gray ? lum(4 * i) : 0;
+          for (let k = 0; k < 3; k++) t[3 * i + k] = clamp((((gray ? l : px[4 * i + k]) - lo) / range - 0.5) * contrast + 0.5, 0, 1);
+          const u = t[3 * i], v = t[3 * i + 1], z = t[3 * i + 2];
+          R[j + 1] = r += u; G[j + 1] = g += v; B[j + 1] = b += z; Q[j + 1] = q += u * u + v * v + z * z;
+        }
+      }
+    }
+    clear() { // blank paper: E is how wrong it is
+      const { w, h, t, E } = this; this.error = 0; this.shapes = [];
+      for (let y = 0, i = 0; y < h; y++) {
+        let j = y * (w + 1), e = 0;
+        for (let x = 0; x < w; x++, i += 3, j++) E[j + 1] = e += (1 - t[i]) ** 2 + (1 - t[i + 1]) ** 2 + (1 - t[i + 2]) ** 2;
+        this.error += e;
+      }
+    }
+    cover(shape) { this.fill(outline(shape), shape.t === "glyph"); }
     gain(shape) { // how much closer the picture gets with this shape in its best fill
       this.tries++;
       this.cover(shape);
@@ -307,6 +311,54 @@ const Primitive = (() => {
     c.restore(); c.setTransform(base);
   }
 
+  // The same picture for the moving preview, much faster with many letters: first which shape is on top at each pixel,
+  // then every pixel gets its color once. W, H: size in pixels. Returns ImageData; it is used again the next time.
+  let quick = null;
+  const STEPS = 16, PHASES = 64, mixes = {};
+  function mixed(inks) { // the color of every combination of how much each pen covers a pixel, in steps of 1 / (STEPS - 1)
+    if (mixes[inks]) return mixes[inks];
+    const { pens } = INKS[inks], out = new Uint32Array(STEPS ** pens.length), rgb = pens.map(([, c]) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255));
+    for (let i = 0; i < out.length; i++) {
+      const c = [255, 253, 248]; // paper
+      rgb.forEach((ink, p) => { const cover = (Math.floor(i / STEPS ** p) % STEPS) / (STEPS - 1); for (let j = 0; j < 3; j++) c[j] *= 1 - cover * (1 - ink[j]); });
+      out[i] = (255 << 24 | Math.round(c[2]) << 16 | Math.round(c[1]) << 8 | Math.round(c[0])) >>> 0;
+    }
+    return (mixes[inks] = out);
+  }
+  function bitmap(model, look, mm, W, H) {
+    if (!quick || quick.w !== W || quick.h !== H) { const image = new ImageData(W, H); quick = new Rows(W, H); quick.image = image; quick.px = new Uint32Array(image.data.buffer); quick.top = new Uint16Array(W * H); }
+    const { px, top, rows, from, to } = quick, { inks, shapes } = model, color = mixed(inks), zoom = W / model.w, k = zoom / mm; // k: pixels per mm
+    const half = Math.max(PEN, 1 / k) / 2, ink = color[(STEPS - 1) * STEPS ** darkest(inks)];
+    top.fill(0);
+    shapes.forEach((s, i) => {
+      const any = s.t === "glyph"; quick.fill(outline(s, any && s.v[2] * zoom < 40 ? 20 : 40).map((p) => p.map((v) => v * zoom)), any);
+      for (let n = 0; n < quick.spans; n++) { const o = rows[n] * W; top.fill(i + 1, o + from[n], o + to[n]); }
+    });
+    // For each shape and pen: how fast its lines pass along a row and down, and the coverage at each point between two lines.
+    const looks = [null, ...shapes.map((s) => hatches(s, inks, look).map(({ pen, angle, gap }) => {
+      const cover = new Uint16Array(PHASES), weight = STEPS ** pen, even = Math.min(1, 2 * half / gap);
+      const sharp = clamp((gap * k - 2) / 1.5, 0, 1); // lines about 2 pixels apart would flicker as wide stripes: an even tone instead
+      for (let i = 0; i < PHASES; i++) { const d = Math.min(i, PHASES - i) / PHASES * gap; cover[i] = weight * Math.round((even + sharp * (clamp(0.5 + (half - d) * k, 0, 1) - even)) * (STEPS - 1)); }
+      return { dx: -Math.sin(angle) / k / gap * PHASES, dy: Math.cos(angle) / k / gap * PHASES, cover };
+    }))];
+    for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W;) {
+      const id = top[o]; let end = o + 1; const stop = o + W - x; while (end < stop && top[end] === id) end++;
+      const pens = id ? looks[id] : [], a = pens[0], b = pens[1];
+      if (!a) px.fill(color[0], o, end);
+      else if (pens.length <= 2) { // nearly always
+        let u = (x + 0.5) * a.dx + (y + 0.5) * a.dy, v = b ? (x + 0.5) * b.dx + (y + 0.5) * b.dy : 0; const c = a.cover, e = b ? b.cover : NONE, du = a.dx, dv = b ? b.dx : 0;
+        for (let i = o; i < end; i++, u += du, v += dv) px[i] = color[c[Math.floor(u) & (PHASES - 1)] + e[Math.floor(v) & (PHASES - 1)]];
+      } else for (let i = o, X = x + 0.5; i < end; i++, X++) { let n = 0; for (const p of pens) n += p.cover[Math.floor(X * p.dx + (y + 0.5) * p.dy) & (PHASES - 1)]; px[i] = color[n]; }
+      if (look.outlines) {
+        if (x) px[o] = ink;
+        if (y) for (let i = o; i < end; i++) if (top[i - W] !== id) px[i] = ink;
+      }
+      x += end - o; o = end;
+    }
+    return quick.image;
+  }
+  const NONE = new Uint16Array(PHASES);
+
   // ---------------- saving: the visible parts of every line ----------------
   // Where the line from (x, y) along (dx, dy) is inside a convex shape between a and b, as [[from, to]].
   function inside(edges, x, y, dx, dy, a, b) {
@@ -390,5 +442,5 @@ const Primitive = (() => {
     return fill.concat(out);
   }
 
-  return { PEN, INKS, KINDS, Model, glyphs, palette, outline, hatches, paint, lines };
+  return { PEN, INKS, KINDS, Model, glyphs, palette, outline, hatches, paint, bitmap, lines };
 })();
