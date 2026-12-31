@@ -78,9 +78,9 @@ All panels are cut from the same moment, so moving subjects match. This film has
 | Crossed circle | Removes the focal point |
 | Arrows button | Switches between back and front camera |
 
-The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). The file name says which paper, style and inks it is.
+The SVG has the size of the loaded film (A4 is portrait or landscape, following the phone), with one layer per 0.3 mm pen. CMYK layers are set to mix (`mix-blend-mode: multiply`). Every pack gets a random name when you load it, an adjective and a chemical element, and its plots are numbered: `fractured-carbon-01.svg`, `fractured-carbon-02.svg`. Names don't repeat.
 
-The SVG also records how it was made: app version, film, density, contrast, the letters or kind of shape, the part of the photo in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs. The file name still contains the date and time.
+The SVG also records how it was made: app version, name of the pack, film, density, contrast, the letters or kind of shape, the part of the photo in each panel, and the date and time of the photo. This sits in its `<metadata>` element and is never drawn. It holds no location: the app doesn't ask for one, and the time is written without a time zone. To leave all of it out, clear **Write film, settings and time into the SVG** below the film packs.
 
 The screen shows the whole picture, with empty bands where the phone has another shape.
 
