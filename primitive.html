@@ -59,6 +59,7 @@
   </div>
   <div class="row" style="grid-template-columns:1fr 1fr;margin:0">
     <label class="check"><input id="outlines" type="checkbox"> Outlines</label>
+    <button id="copy" disabled>Copy log</button>
   </div>
   <p>Method from <a href="https://github.com/fogleman/primitive" target="_blank" rel="noopener noreferrer">primitive</a> by Michael Fogleman, MIT License. Letters: Noto Serif, <a href="fonts/NotoSerif-OFL.txt" target="_blank">SIL Open Font License</a>. Pictures stay on this device.</p>
 </div>
@@ -93,8 +94,10 @@
     const s = Math.min(w / model.w, h / model.h), cw = model.w * s, ch = model.h * s;
     small.canvas.width = model.w; small.canvas.height = model.h; small.imageSmoothingQuality = "high";
     small.drawImage(source, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, model.w, model.h);
-    model.target(small.getImageData(0, 0, model.w, model.h).data, +$("contrast").value);
+    const { data } = small.getImageData(0, 0, model.w, model.h); read = now();
+    model.target(data, +$("contrast").value);
   }
+  let read = 0; // when the picture had been read
   function draw() {
     const { W, H, mx, my, dw, dh } = sheet(), r = Math.min(devicePixelRatio || 1, 3), w = $("stage").clientWidth, h = $("stage").clientHeight, k = Math.min((w - 16) / W, (h - 16) / H) * r;
     if (view.width !== Math.round(w * r) || view.height !== Math.round(h * r)) { view.width = Math.round(w * r); view.height = Math.round(h * r); }
@@ -108,7 +111,7 @@
     if (!model || !(live() || still)) return;
     const n = +$("count").value;
     if (live() && t - last > wait) {
-      last = t; const t0 = now(), tries = model.tries;
+      const gap = last ? t - last : 0, first = fresh; last = t; const t0 = now(), tries = model.tries;
       aim(video, video.videoWidth, video.videoHeight);
       const t2 = now(); // reading the camera can take long on a phone: the search has its own time, and always gets a few shapes further
       if (fresh) { model.clear(); model.best = 0; } else model.follow(() => now() - t2 > BUDGET * 0.6, model.shapes.length >= n);
@@ -116,17 +119,19 @@
       const kept = Math.min(n, model.shapes.length);
       if (model.shapes.length > n) model.shapes.length = n;
       for (let i = 0; model.shapes.length < n && (i < 4 || now() - t2 < BUDGET); i++) if (!model.step(30, 20, 1)) break;
-      const search = now() - t2, t1 = now(); draw();
-      report(`${kept} kept, ${(t2 - t0).toFixed(0)} ms camera, ${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(now() - t1).toFixed(0)} ms paint`);
+      const search = now() - t2, t1 = now(); draw(); const t3 = now();
+      report(`${kept} kept, ${(t2 - t0).toFixed(0)} ms camera, ${search.toFixed(0)} ms search (${model.tries - tries} tries), ${(t3 - t1).toFixed(0)} ms paint`);
+      note({ first, gap, read: read - t0, prepare: t2 - read, search, paint: t3 - t1, tries: model.tries - tries, kept, shapes: model.shapes.length, match: 100 * model.match });
       wait = Math.max(60, (now() - t0) * 1.3);
       return;
     }
     if (still) {
       const t0 = now();
-      if (fresh) { aim(still, still.width, still.height); model.clear(); fresh = false; model.spent = 0; dirty = true; }
+      if (fresh) { aim(still, still.width, still.height); model.clear(); fresh = false; model.spent = 0; model.told = false; dirty = true; }
       let more = false;
       while (model.shapes.length < n && now() - t0 < BUDGET) { if (!model.step(200, 80, 4)) break; more = true; }
       model.spent += now() - t0;
+      if (!more && !model.told) { model.told = true; happened(`still picture: ${model.shapes.length} shapes, ${(100 * model.match).toFixed(1)}% match after ${(model.spent / 1000).toFixed(2)} s of search`); }
       if (more || dirty) { const t1 = now(); draw(); dirty = false; report(`${(model.spent / 1000).toFixed(1)} s search (${model.tries} tries), ${(now() - t1).toFixed(0)} ms paint`); }
     } else if (dirty) { draw(); dirty = false; }
   }
@@ -156,7 +161,56 @@
     a.href = URL.createObjectURL(new File([text], "shapes.svg", { type: "image/svg+xml" }));
     a.download = `plotterlens-shapes-${$("kind").value}-${$("inks").value}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.svg`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    saved = `Saved: visible lines found in ${ms.toFixed(0)} ms, ${count} lines, ${meters.toFixed(1)} m.`; report();
+    saved = `Saved: visible lines found in ${ms.toFixed(0)} ms, ${count} lines, ${meters.toFixed(1)} m.`; report(); happened(saved);
+  });
+
+  // ---------------- log ----------------
+  // One entry for each live picture, in groups with the same settings. It stays on this page until "Copy log" is pressed,
+  // and holds timings and settings only: no pictures and no typed text.
+  const LOG = [], KEEP = 600, began = now();
+  let before = null;
+  function group() {
+    const name = `${$("kind").value}${$("kind").value === "glyph" ? " " + $("weight").value + " (" + model.glyphs.length + " letters)" : ""}, ${$("inks").value}, ${$("paper").value}, ${$("count").value} shapes, outlines ${$("outlines").checked ? "on" : "off"}, contrast ${$("contrast").value}, lines ${$("spacing").value} mm`;
+    let g = LOG.find((g) => g.name === name); if (!g) LOG.push(g = { name, live: [], events: [] });
+    $("copy").disabled = false;
+    return g;
+  }
+  function note(entry) { // move: how different this picture is from the last one, in percent
+    const { t } = model, same = before && before.length === Math.ceil(t.length / 7), now7 = same ? before : new Float32Array(Math.ceil(t.length / 7));
+    let d = 0;
+    for (let i = 0, j = 0; i < t.length; i += 7, j++) { if (same) d += Math.abs(t[i] - now7[j]); now7[j] = t[i]; }
+    before = now7; entry.move = same && !entry.first ? 100 * d / now7.length : null; entry.at = (now() - began) / 1000;
+    const { live } = group(); live.push(entry); if (live.length > KEEP) live.shift();
+  }
+  function happened(text) { group().events.push(`${((now() - began) / 1000).toFixed(1)} s: ${text}`); }
+  function logText() {
+    const cols = ["move", "gap", "read", "prepare", "search", "paint", "tries", "kept", "shapes", "match"], show = (v, c) => (v === null ? "-" : v.toFixed(c === "move" || c === "match" ? 1 : 0));
+    const at = (list, c, q) => { const a = list.map((e) => e[c]).sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * q | 0)]; };
+    const out = ["plotterLens shape test log 1", `${navigator.userAgent}`, `${navigator.hardwareConcurrency} cores, window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, drawing ${view.width} x ${view.height}, camera ${size}, compared at ${model.w} x ${model.h}`,
+      "move: % change from the last picture. gap: ms since the last picture. read, prepare, search, paint: ms. match: %."];
+    for (const { name, live, events } of LOG) {
+      out.push("", "== " + name, `${live.length} live pictures`);
+      const list = live.filter((e) => e.move !== null).sort((a, b) => a.move - b.move), n = list.length;
+      if (n) out.push("middle value / slowest tenth (lowest tenth for kept, shapes, match)", ["", ...cols].join("\t"));
+      if (n) for (const [title, part] of n < 6 ? [["all", list]] : [["least movement", list.slice(0, n / 3 | 0)], ["some", list.slice(n / 3 | 0, 2 * n / 3 | 0)], ["most movement", list.slice(2 * n / 3 | 0)]])
+        out.push([`${title} (${part.length})`, ...cols.map((c) => show(at(part, c, 0.5), c) + "/" + show(at(part, c, ["kept", "shapes", "match"].includes(c) ? 0.1 : 0.9), c))].join("\t"));
+      if (live.length) { // the last pictures in a row, to see what happens from one to the next
+        out.push("the first 10 and last 40 pictures", ["s", ...cols].join("\t"));
+        for (const e of live.length > 50 ? [...live.slice(0, 10), ...live.slice(-40)] : live) out.push([e.at.toFixed(1), ...cols.map((c) => show(e[c], c))].join("\t") + (e.first ? "\tstart" : ""));
+      }
+      out.push(...events);
+    }
+    return out.join("\n") + "\n";
+  }
+  let size = "not used", done = 0;
+  $("copy").addEventListener("click", async () => {
+    const text = logText(); let ok = true;
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { // the older way, for browsers that refuse the new one
+      const area = document.createElement("textarea"); area.value = text; area.style.cssText = "position:fixed;top:0;opacity:0"; document.body.append(area); area.select();
+      try { ok = document.execCommand("copy"); } catch (err) { ok = false; } area.remove();
+    }
+    $("copy").textContent = ok ? "Copied" : "Copying failed"; clearTimeout(done); done = setTimeout(() => { $("copy").textContent = "Copy log"; }, 2000);
   });
 
   // ---------------- camera and pictures ----------------
@@ -166,7 +220,7 @@
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
       if (!wanted || document.hidden) { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s; video.srcObject = s; await video.play();
+      stream = s; video.srcObject = s; await video.play(); size = `${video.videoWidth} x ${video.videoHeight}`; last = 0;
       if (still && still.close) still.close();
       still = null; start(); ready("Freeze");
     } catch (e) { stop(); wanted = false; $("note").textContent = "The camera did not start. Allow camera access, or open a picture."; }
