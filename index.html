@@ -63,7 +63,9 @@
   .pack b { margin-top: 8px; font-weight: 600; line-height: 1.2; }
   .pack span { display: flex; gap: 4px; margin-top: 5px; }
   .pack span i { width: 10px; height: 10px; border-radius: 50%; }
-  #loader label { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 48px; padding: 4px 24px calc(env(safe-area-inset-bottom) + 4px); border-top: 1px solid #17321b40; cursor: pointer; }
+  #loader footer { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 28px; padding: 4px 24px calc(env(safe-area-inset-bottom) + 4px); border-top: 1px solid #17321b40; }
+  #loader label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+  @media (orientation: portrait) { #loader footer { display: grid; justify-content: center; } }
   #loader input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
   #about { position: absolute; top: calc(env(safe-area-inset-top) + 15px); right: calc(env(safe-area-inset-right) + 12px); width: 48px; height: 48px; border-radius: 50%; background: none; color: inherit; display: grid; place-items: center; }
   #about svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
@@ -85,7 +87,7 @@
   #ask div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
   #ask button { min-height: 48px; border-radius: 24px; border: 1.5px solid var(--ink); background: none; color: inherit; font-weight: 600; }
   #ask button[value] { background: var(--ink); color: #fff; }
-  #loader.loading #about, #loader.loading label, #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
+  #loader.loading #about, #loader.loading footer, #loader.loading h2, #loader.loading .pack b, #loader.loading .pack span, #loader.loading .pack:not(.chosen) { opacity: 0; }
 
   /* Phone held sideways: controls move to the right edge, under the thumb. */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -117,7 +119,10 @@
 <div id="loader" hidden>
   <header><h1 id="loadTitle" tabindex="-1"></h1><p id="loadText">Pick a pack to put in the camera.</p><div id="slot"></div><button id="about" aria-label="Credits and license" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg></button></header>
   <div id="packs"></div>
-  <label><input id="meta" type="checkbox"> Write film, settings and time into the SVG</label>
+  <footer>
+    <label><input id="meta" type="checkbox"> Write film, settings and time into the SVG</label>
+    <label><input id="photo" type="checkbox"> Keep the photo inside the SVG (never drawn)</label>
+  </footer>
 </div>
 <dialog id="ask" aria-labelledby="askTitle">
   <form id="askForm" method="dialog">
@@ -149,7 +154,7 @@
   const $ = (id) => document.getElementById(id), shutter = $("shutter");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  const VERSION = "1.6.1"; // written into saved plots: raise it with every published change
+  const VERSION = "1.7.0"; // written into saved plots: raise it with every published change
   // ---------------- settings ----------------
   // Paper: size and blank margins [top, sides, bottom] in mm, how many sheets are in a pack, and the closest and
   // widest line spacing in mm. The square has the frame of an instant photo: narrow all round, a deep strip below.
@@ -210,13 +215,14 @@
   const styleName = (film) => ({ letters: "Letters", shapes: "Shapes" })[film.style] || Plot.STYLES[film.style].name;
   const limits = (film) => (isShapes(film) ? [20, 400] : !isContour(film) ? film.spacing : film.inks === "cmyk" ? [2, 100] : [2, 200]);
   // film: the pack in the camera, left: its unexposed sheets. Every film keeps its own settings.
-  // meta: write how a plot was made into its SVG.
+  // meta: write how a plot was made into its SVG. photo: keep the whole camera picture in there too.
   // letters: what the Letters film draws with, as typed when it was loaded. Empty: A to Z.
-  const S = { film: null, left: 0, meta: true, letters: "", tune: {} };
+  const S = { film: null, left: 0, meta: true, photo: false, letters: "", tune: {} };
   for (const id in FILMS) S.tune[id] = { amount: FILMS[id].start, contrast: 1.3 };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
     if (saved.meta === false) S.meta = false;
+    if (saved.photo === true) S.photo = true;
     if (typeof saved.letters === "string") S.letters = saved.letters.slice(0, 40);
     if (!saved.tune) { // saved by a version that only had contour films
       const was = { square10: "contour-rgbk-square10", a4: "contour-rgbk-a4", square10c: "contour-cmyk-square10", a4c: "contour-cmyk-a4" };
@@ -268,32 +274,31 @@
 
   // ---------------- picture -> tone ----------------
   // Reading pixels back from the graphics chip is slow on phones, and slower the more there are. So the camera
-  // picture is cropped to the sheet (for panels it stays whole) and kept there at full resolution, shrunk there too, and only the small version
-  // is read. The shutter reads from the same held picture: it exposes what was on screen, however slow the film.
+  // picture is kept there whole and at full resolution, cropped to the sheet and shrunk there too, and only the small
+  // version is read. The shutter reads from the same held picture: it exposes what was on screen, however slow the film.
   const canvas = () => document.createElement("canvas").getContext("2d", { willReadFrequently: false }); // false: stay on the graphics chip
   const held = canvas(), small = canvas();
   let heldAt = null; // when the held picture was taken, null if there is none from the running camera
   function hold() {
-    const sw = video.videoWidth, sh = video.videoHeight, ar = cells[0].dw / cells[0].dh, cv = held.canvas;
-    let cw = sw, ch = sw / ar;
-    if (ch > sh) { ch = sh; cw = sh * ar; }
-    if (multi()) { cw = sw; ch = sh; }
-    const w = Math.round(cw), h = Math.round(ch);
+    const w = video.videoWidth, h = video.videoHeight, cv = held.canvas;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     held.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
-    held.drawImage(video, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, h);
+    held.drawImage(video, 0, 0, w, h);
     heldAt = new Date();
   }
   // The held picture with res samples across the short side. part: [x, y, width, height] as shares of the picture.
-  function read(res, [x, y, pw, ph] = [0, 0, 1, 1]) {
-    const cv = held.canvas, sw = pw * cv.width, sh = ph * cv.height, ar = sw / sh;
-    const w = Math.round(res * Math.max(1, ar)), h = Math.round(res * Math.max(1, 1 / ar));
+  function read(res, p) {
+    const ar = p[2] * held.canvas.width / (p[3] * held.canvas.height), w = Math.round(res * Math.max(1, ar)), h = Math.round(res * Math.max(1, 1 / ar)), px = shrink(w, h, p);
+    const gray = new Float32Array(w * h);
+    for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
+    return { gray, px, w, h };
+  }
+  function shrink(w, h, [x, y, pw, ph]) { // the pixels of a part, w x h of them
+    const cv = held.canvas, sw = pw * cv.width, sh = ph * cv.height;
     if (small.canvas.width !== w || small.canvas.height !== h) { small.canvas.width = w; small.canvas.height = h; }
     small.imageSmoothingQuality = "high"; // averages pixels when shrinking instead of skipping some
     small.drawImage(cv, x * cv.width, y * cv.height, sw, sh, 0, 0, w, h);
-    const px = small.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h);
-    for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
-    return { gray, px, w, h };
+    return small.getImageData(0, 0, w, h).data;
   }
   const grab = (res) => { hold(); return read(res, part(0)); };
   const plot = (shot, areas, cell = cells[0]) => Plot.render(film(), shot, areas, cell, tune(), focus);
@@ -303,8 +308,7 @@
   // views: the middle of each window as shares of the photo, and its zoom: 1 is as wide as the photo allows.
   let review = null; // the frozen photo: { taken }
   let views = [[0.5, 0.5, 1]], drawn = [];
-  function part(i) { // what a panel shows, as [x, y, width, height] in shares of the held picture
-    if (!multi()) return [0, 0, 1, 1];
+  function part(i) { // what the sheet or a panel shows, as [x, y, width, height] in shares of the held picture
     const { width, height } = held.canvas, ar = cells[0].dw / cells[0].dh, [x, y, zoom] = views[i];
     const w = Math.min(1, height * ar / width) / zoom, h = Math.min(1, width / ar / height) / zoom;
     return [clamp(x - w / 2, 0, 1 - w), clamp(y - h / 2, 0, 1 - h), w, h];
@@ -390,7 +394,7 @@
   const LOOK = { spacing: 0.6, outlines: true }, FACES = ["tri", "rect", "oval", "mix"]; // mm between the closest lines; the kinds the Shapes film picks from
   const MODEL_RES = 128, SEARCH = 45, LONGEST = 6000; // pixels across the short side that are compared; ms to search each live picture, and for a saved one
   const randomFace = () => FACES[Math.random() * FACES.length | 0];
-  let model = null, modelKey = "", shot = null, face = randomFace(), started = false; // shot: the picture on screen, { px, w, h, taken }
+  let model = null, modelKey = "", face = randomFace(), started = false;
   let asked = 0, pause = 0, reader; // reader: undefined before its first use, null if this browser has none
   const known = (text) => [...text.normalize("NFC")].filter((c) => c !== " " && NotoSerif.weights[900][c]);
   const glyphs = (text) => { const list = known(text); return Primitive.glyphs(NotoSerif, 900, list.length ? list : [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"]); };
@@ -405,16 +409,14 @@
     if (reader === undefined) try { reader = Primitive.reader(); } catch (e) { reader = null; }
     if (reader && reader.ok()) {
       try {
-        const got = reader.get(), taken = new Date(Date.now() - (t - asked));
+        const got = reader.get();
         if (due && !reader.busy()) { asked = t; reader.ask(video, video.videoWidth, video.videoHeight, w, h, mirrored); } // the next one, while this one is searched
-        return got && got.w === w && got.h === h ? { px: got.px.slice(), w, h, taken } : null;
+        return got && got.w === w && got.h === h ? got.px : null;
       } catch (e) { reader.fail(String(e)); return null; }
     }
     if (!due) return null;
     asked = t; hold();
-    small.canvas.width = w; small.canvas.height = h; small.imageSmoothingQuality = "high";
-    small.drawImage(held.canvas, 0, 0, w, h);
-    return { px: small.getImageData(0, 0, w, h).data, w, h, taken: heldAt };
+    return shrink(w, h, part(0));
   }
   function drawShapes() {
     const k = screen.sc * screen.dpr, x = Math.round((screen.x + sheet.mx * screen.sc) * screen.dpr), y = Math.round((screen.y + sheet.my * screen.sc) * screen.dpr);
@@ -422,13 +424,17 @@
     ctx.fillStyle = BAND; ctx.fillRect(0, 0, view.width, view.height);
     ctx.drawImage(Primitive.bitmap(model, LOOK, sheet.dw / model.w, Math.max(1, Math.round(sheet.dw * k)), Math.max(1, Math.round(sheet.dh * k)), PAPER), x, y);
   }
+  function fitModel() { // to the film, the way the phone is held, the letters or the kind of shape
+    const { dw, dh } = sheet, key = [S.film, dw, dh, face, S.letters].join("|");
+    if (key !== modelKey) { modelKey = key; model = makeModel(film(), dw, dh, MODEL_RES, face, S.letters); started = false; dirty = true; }
+  }
   function tickShapes() {
-    const { dw, dh } = sheet, key = [S.film, dw, dh, face, S.letters].join("|"), n = tune().amount;
-    if (key !== modelKey) { modelKey = key; model = makeModel(film(), dw, dh, MODEL_RES, face, S.letters); shot = null; started = false; dirty = true; }
+    fitModel();
+    const n = tune().amount;
     const got = ready() ? readShot() : null, t0 = performance.now(), took = () => performance.now() - t0;
     if (got) {
-      shot = got; dirty = true;
-      model.target(shot.px, tune().contrast);
+      dirty = true;
+      model.target(got, tune().contrast);
       if (started) model.follow(() => took() > SEARCH * 0.6, model.shapes.length >= n); else { model.clear(); model.best = 0; started = true; }
       if (model.shapes.length > n) model.shapes.length = n;
       for (let i = 0; model.shapes.length < n && (i < 4 || took() < SEARCH); i++) if (!model.step(30, 20, 1)) break;
@@ -437,9 +443,9 @@
     dirty = false; drawShapes();
     if (got) pause = Math.max(60, took() * 1.3); // leaves the phone some rest
   }
-  async function exposeShapes() { // the frozen picture, searched properly; returns the lines to plot
+  async function exposeShapes(px) { // a frozen picture, searched properly; returns the lines to plot
     const n = tune().amount, m = model, t0 = performance.now(), took = () => performance.now() - t0;
-    m.target(shot.px, tune().contrast); m.clear();
+    m.target(px, tune().contrast); m.clear();
     for (let misses = 0; m.shapes.length < n && misses < 5 && took() < LONGEST;) {
       const t1 = performance.now(), quick = took() > LONGEST / 2; // many letters on a slow phone: finish with a shorter search
       while (m.shapes.length < n && misses < 5 && performance.now() - t1 < SEARCH) if (m.step(...(quick ? [30, 20, 1] : [200, 80, 4]))) misses = 0; else misses++;
@@ -579,7 +585,7 @@
     if (interrupted) { stopCamera(); if (wanted) startCamera(); return; } // waits for the app to be visible again if it is still hidden
     if (error) {
       wanted = false; stopCamera();
-      frame = shot = null; modelKey = ""; dirty = true;
+      frame = null; modelKey = ""; dirty = true;
       $("flip").hidden = facing === "environment"; // a failed front camera can still be switched back
       $("shutter").setAttribute("aria-label", "Start camera");
       notice(error.name === "NotAllowedError" ? "Allow camera access for this page, then press the shutter."
@@ -667,6 +673,8 @@
   $("notLetters").addEventListener("click", () => $("ask").close());
   $("meta").checked = S.meta;
   $("meta").addEventListener("change", (e) => { S.meta = e.target.checked; store(); });
+  $("photo").checked = S.photo;
+  $("photo").addEventListener("change", (e) => { S.photo = e.target.checked; store(); });
   $("version").textContent = VERSION;
   if (TEST) $("loadText").textContent = "Test mode: every pack has one sheet.";
   $("about").addEventListener("click", () => { if (!$("loader").classList.contains("loading")) { $("credits").showModal(); $("credits").scrollTop = 0; } });
@@ -753,20 +761,31 @@
     const density = isShapes(f) ? `<pl:density unit="shapes">${amount}</pl:density>\n  ` + (f.style === "letters" ? `<pl:letters>${xml(known(S.letters).join("") || "A to Z")}</pl:letters>` : `<pl:shape>${{ tri: "triangles", rect: "rectangles", oval: "ovals", mix: "mixed" }[face]}</pl:shape>`)
       : !isContour(f) ? `<pl:density unit="mm spacing">${+amount.toFixed(2)}</pl:density>`
       : `<pl:density unit="${cmyk ? "lines per color" : "lines"}"${cmyk ? ` black="${Plot.blackLines(amount)}"` : ""}>${amount}</pl:density>`;
-    return `<metadata><pl:plot xmlns:pl="urn:plotterlens-simple">
+    return `<pl:plot xmlns:pl="urn:plotterlens-simple">
   <pl:app>plotterLens Simple</pl:app>
   <pl:version>${VERSION}</pl:version>
   <pl:film id="${S.film}">${title(f)}, ${f.name}</pl:film>
   ${density}
   <pl:contrast>${+contrast.toFixed(2)}</pl:contrast>${parts.map((p) => `\n  <pl:panel part="${p.map((v) => +v.toFixed(3)).join(" ")}"/>`).join("")}
   <pl:taken>${stamp(taken).join("T")}</pl:taken>
-</pl:plot></metadata>
+</pl:plot>
 `;
   }
-  function buildSVG(paths, taken, parts = []) { // one layer per pen, so plotter software can pause for a pen change
+  // The whole camera picture as text for the metadata of the SVG, where nothing draws it. The canvas is copied right
+  // away. A JPEG made from a canvas holds only the picture: no place, no time, no camera.
+  async function keepPhoto() {
+    if (!S.photo) return "";
+    const { width, height } = held.canvas, p = part(0).map((v) => +v.toFixed(4)).join(" ");
+    const blob = await new Promise((r) => held.canvas.toBlob(r, "image/jpeg", 0.92));
+    if (!blob) return null;
+    const url = await new Promise((r, no) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = no; f.readAsDataURL(blob); }).catch(() => "");
+    if (!url) return null;
+    return `<pl:photo xmlns:pl="urn:plotterlens-simple" type="image/jpeg" encoding="base64" width="${width}" height="${height}"${multi() ? "" : ` drawn="${p}"`}>\n${url.slice(url.indexOf(",") + 1).replace(/.{1,120}/g, "$&\n")}</pl:photo>`;
+  }
+  function buildSVG(paths, taken, parts = [], photo = "") { // one layer per pen, so plotter software can pause for a pen change
     const f = (n) => +n.toFixed(2);
     let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${sheet.W}mm" height="${sheet.H}mm" viewBox="0 0 ${sheet.W} ${sheet.H}">\n`;
-    if (S.meta) s += metadata(taken, parts);
+    if (S.meta || photo) s += `<metadata>${S.meta ? metadata(taken, parts) : ""}${photo || ""}</metadata>\n`;
     const mix = film().inks === "cmyk" ? ' style="mix-blend-mode:multiply"' : ""; // shows on screen how the inks mix
     Plot.INKS[film().inks].forEach(([name, ink], pen) => {
       let d = "";
@@ -796,7 +815,6 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     return true;
   }
-  const picture = () => (started ? shot : null);
   shutter.addEventListener("click", async () => {
     if (busy || starting) return;
     if (!S.left) return;
@@ -808,24 +826,25 @@
     }
     busy = true; shutter.setAttribute("aria-busy", "true");
     try {
-      let taken, parts, shot, paths;
+      let taken, parts, shot, paths, photo;
       if (isShapes(film())) {
-        for (let i = 0; i < 40 && !picture(); i++) { busy = false; await new Promise((r) => setTimeout(r, 50)); busy = true; } // the camera has only just started
-        if (!picture()) throw new Error("no picture");
-        taken = picture().taken;
+        fitModel(); hold(); taken = heldAt; // the live view reads its pictures another way and doesn't keep them
+        const px = shrink(model.w, model.h, part(0));
+        photo = keepPhoto();
         await new Promise((r) => setTimeout(r, 40));
-        paths = await exposeShapes();
+        paths = await exposeShapes(px);
       } else if (review) { taken = review.taken; parts = cells.map((_, i) => part(i)); }
-      else { if (!heldAt || !frame) frame = grab(LIVE_RES); taken = heldAt; shot = read(SAVE_RES); } // the picture on screen, not a later one
+      else { if (!heldAt || !frame) frame = grab(LIVE_RES); taken = heldAt; shot = read(SAVE_RES, part(0)); } // the picture on screen, not a later one
+      photo = photo || keepPhoto(); // now, before the camera goes on
       const areas = frame;
       if (!paths) await new Promise((r) => setTimeout(r, 40)); // let the flash appear before the heavy work
       paths = paths || (parts ? cells.flatMap((cell, i) => plot(read(PANEL_SAVE, parts[i]), read(PANEL_LIVE, parts[i]), cell)) : plot(shot, areas));
       if (!paths.length) show("toast", "Nothing to draw. Point at something with more contrast.", 3000);
-      else if (!(await save(fileName(taken), buildSVG(paths, taken, parts)))) show("toast", "Not saved", 2200);
+      else if (!(await save(fileName(taken), buildSVG(paths, taken, parts, await photo)))) show("toast", "Not saved", 2200);
       else { // only a saved plot uses up a sheet
         S.left--; store();
         if (review) setReview(null); else counter();
-        show("toast", S.left ? `SVG saved, ${plural(S.left)} left` : "SVG saved, film finished", 2200);
+        show("toast", `SVG saved${await photo === null ? " without the photo" : ""}, ${S.left ? `${plural(S.left)} left` : "film finished"}`, 2200);
         if (isShapes(film())) { await new Promise((r) => setTimeout(r, S.left ? 900 : 0)); if (film().style === "shapes") face = randomFace(); } // a moment to see what was saved
         if (!S.left) { await new Promise((r) => setTimeout(r, 1200)); openLoader("Film finished"); }
       }
@@ -858,7 +877,7 @@
     script.src = "timing.js";
     script.onload = () => startTiming({
       S, FILMS: Object.fromEntries(Object.entries(FILMS).filter(([, f]) => !isShapes(f))), version: VERSION, layout, film, ink, sheet: () => sheet, screen: () => screen,
-      video, hold, read, held: () => held.canvas, track: () => stream && stream.getVideoTracks()[0],
+      video, hold, read: (res, p = part(0)) => read(res, p), held: () => held.canvas, track: () => stream && stream.getVideoTracks()[0],
       grab: () => grab(liveRes()), plot: (shot) => plot(shot, shot), onPicture: (f) => { timing = f; },
       camera: async () => { // with a film loaded only while measuring
         S.film = S.film || Object.keys(FILMS)[0]; layout();

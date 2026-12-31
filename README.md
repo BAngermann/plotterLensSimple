@@ -84,6 +84,18 @@ The SVG also records how it was made: app version, film, density, contrast, the 
 
 The screen shows the whole picture, with empty bands where the phone has another shape.
 
+### Keep the photo
+
+Tick **Keep the photo inside the SVG (never drawn)** below the film packs to store the original with the drawing, for example to try other styles on it later. It is off at first and applies to every film. The whole camera picture is stored, not only the part that was drawn, as a JPEG in the `<metadata>` element, where viewers and plotter software don't show it. `drawn` gives the part that was used, as x, y, width and height in shares of the photo. Files grow by roughly 1 MB.
+
+Anyone who gets such a file can get the photo out of it. It holds no location or camera details. Some programs drop the metadata when they save the file again, so keep the original SVG.
+
+To get the photo back as `photo.jpg`:
+
+```bash
+python3 -c "import re,sys,base64; open('photo.jpg','wb').write(base64.b64decode(re.search(r'<pl:photo[^>]*>([^<]*)', open(sys.argv[1]).read())[1]))" plot.svg
+```
+
 ## What this fork changes
 
 The aim is a camera, not an editor: point, press, plot. The changes are on the `simple-contour-ui` branch; `main` is still the original.
